@@ -69,7 +69,6 @@ export async function requireAuth(req: NextRequest): Promise<AuthenticatedContex
       role: adminFlag ? "admin" : "user",
       startDate: new Date().toISOString().slice(0, 10),
       defaultMode: "home",
-      language: "en",
     });
     user = created.toObject();
   } else if (adminFlag && user.role !== "admin") {

@@ -22,9 +22,6 @@ export async function PATCH(req: NextRequest) {
     if (body.defaultMode === "home" || body.defaultMode === "gym") {
       allowed.defaultMode = body.defaultMode;
     }
-    if (body.language === "en" || body.language === "bn") {
-      allowed.language = body.language;
-    }
     if (typeof body.showOnLeaderboard === "boolean") {
       allowed.showOnLeaderboard = body.showOnLeaderboard;
     }

@@ -44,7 +44,7 @@ interface AssetOption {
   _id: string;
   name: string;
   bodyPart: string;
-  format: "gif" | "mp4";
+  format: "gif" | "mp4" | "jpg" | "png";
   url: string;
 }
 
@@ -77,8 +77,6 @@ function WorkoutPlayerInner() {
   const {
     firebaseUser,
     profile,
-    lang,
-    t,
     authFetch,
     programDays,
     warmup,
@@ -100,7 +98,7 @@ function WorkoutPlayerInner() {
   const [warmupOpen, setWarmupOpen] = useState(true);
   const [warmupDone, setWarmupDone] = useState<Record<string, boolean>>({});
   const [cooldownDone, setCooldownDone] = useState<Record<string, boolean>>({});
-  const [exercisesState, setExercisesState] = useState<ExerciseState[]>([]);
+  const [exercisesOverride, setExercisesOverride] = useState<ExerciseState[] | null>(null);
   const [sessionRpe, setSessionRpe] = useState<number>(7);
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -137,9 +135,27 @@ function WorkoutPlayerInner() {
     [programDays, dayId]
   );
 
-  // Initialize exercise state from template + any saved session for (week, dayId)
+  const defaultExercises = useMemo<ExerciseState[]>(() => {
+    if (!dayTemplate) return [];
+    return dayTemplate.exercises.map((ex: ProgramExerciseDTO) => ({
+      exerciseId: ex.exerciseId,
+      exerciseName: sessionMode === "gym" ? ex.gymName : ex.homeName,
+      mode: sessionMode,
+      assetUrl: sessionMode === "gym" ? ex.gymAssetUrl : ex.homeAssetUrl,
+      sets: Array.from({ length: targetSets }, (_, i) => ({
+        setNumber: i + 1,
+        weightKg: 0,
+        reps: 10,
+        completed: false,
+      })),
+    }));
+  }, [dayTemplate, sessionMode, targetSets]);
+
+  const exercisesState = exercisesOverride ?? defaultExercises;
+
   useEffect(() => {
-    if (!dayTemplate) return;
+    if (!dayTemplate || !firebaseUser) return;
+    let active = true;
 
     const buildDefault = (ex: ProgramExerciseDTO): ExerciseState => ({
       exerciseId: ex.exerciseId,
@@ -154,20 +170,16 @@ function WorkoutPlayerInner() {
       })),
     });
 
-    if (!firebaseUser) {
-      setExercisesState(dayTemplate.exercises.map(buildDefault));
-      return;
-    }
-
     authFetch("/api/sessions")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
+        if (!active) return;
         const existing = (data?.sessions || []).find(
           (s: { week: number; dayId: string }) =>
             s.week === week && s.dayId === dayId
         );
         if (existing && existing.exercises?.length) {
-          setExercisesState(
+          setExercisesOverride(
             dayTemplate.exercises.map((ex) => {
               const savedEx = existing.exercises.find(
                 (e: { exerciseId: string }) => e.exerciseId === ex.exerciseId
@@ -189,15 +201,18 @@ function WorkoutPlayerInner() {
           if (existing.sessionRpe) setSessionRpe(existing.sessionRpe);
           if (existing.notes) setNotes(existing.notes);
         } else {
-          setExercisesState(dayTemplate.exercises.map(buildDefault));
+          setExercisesOverride(null);
         }
       })
       .catch(() => {
-        setExercisesState(dayTemplate.exercises.map(buildDefault));
+        if (active) setExercisesOverride(null);
       });
+
+    return () => {
+      active = false;
+    };
   }, [dayTemplate, week, dayId, targetSets, sessionMode, firebaseUser, authFetch]);
 
-  // Rest timer countdown
   useEffect(() => {
     if (!restActive || restRemaining <= 0) return;
     const timer = setInterval(() => {
@@ -213,7 +228,6 @@ function WorkoutPlayerInner() {
     return () => clearInterval(timer);
   }, [restActive, restRemaining]);
 
-  // 3-sec eccentric tempo pacer
   useEffect(() => {
     if (tempoCount === null) return;
     const id = setTimeout(() => {
@@ -227,7 +241,6 @@ function WorkoutPlayerInner() {
     return () => clearTimeout(id);
   }, [tempoCount]);
 
-  // Load assets for swap modal
   useEffect(() => {
     if (swapTargetIdx === null) return;
     const exDef = dayTemplate?.exercises[swapTargetIdx];
@@ -247,8 +260,8 @@ function WorkoutPlayerInner() {
   function toggleModeForAll(newMode: "home" | "gym") {
     setSessionMode(newMode);
     if (!dayTemplate) return;
-    setExercisesState((prev) =>
-      prev.map((ex, i) => {
+    setExercisesOverride((prev) =>
+      (prev ?? defaultExercises).map((ex, i) => {
         const def = dayTemplate.exercises[i];
         if (!def) return ex;
         return {
@@ -266,8 +279,8 @@ function WorkoutPlayerInner() {
     setIdx: number,
     patch: Partial<SetEntry>
   ) {
-    setExercisesState((prev) =>
-      prev.map((ex, i) => {
+    setExercisesOverride((prev) =>
+      (prev ?? defaultExercises).map((ex, i) => {
         if (i !== exIdx) return ex;
         const nextSets = ex.sets.map((s, j) =>
           j === setIdx ? { ...s, ...patch } : s
@@ -317,11 +330,7 @@ function WorkoutPlayerInner() {
         }),
       });
       if (res.ok) {
-        setSavedMsg(
-          lang === "en"
-            ? "Session saved! Great work."
-            : "সেশন সেভ হয়েছে! দারুণ কাজ।"
-        );
+        setSavedMsg("Session saved! Great work.");
         setTimeout(() => router.push("/"), 1200);
       }
     } finally {
@@ -344,11 +353,9 @@ function WorkoutPlayerInner() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#FF4D2D]">
-              {dayTemplate.code} · {phase.code} {phase.name[lang]}
+              {dayTemplate.code} · {phase.code} {phase.name}
             </span>
-            <h1 className="text-xl font-black">
-              {lang === "en" ? dayTemplate.titleEn : dayTemplate.titleBn}
-            </h1>
+            <h1 className="text-xl font-black">{dayTemplate.title}</h1>
           </div>
 
           <div className="flex items-center gap-2">
@@ -359,7 +366,7 @@ function WorkoutPlayerInner() {
             >
               {Array.from({ length: 8 }, (_, i) => i + 1).map((w) => (
                 <option key={w} value={w}>
-                  {t("weekLabel")} {w}
+                  Week {w}
                 </option>
               ))}
             </select>
@@ -374,7 +381,7 @@ function WorkoutPlayerInner() {
                 }`}
               >
                 <HomeIcon className="w-3.5 h-3.5" />
-                {t("homeMode")}
+                Home
               </button>
               <button
                 onClick={() => toggleModeForAll("gym")}
@@ -385,7 +392,7 @@ function WorkoutPlayerInner() {
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5" />
-                {t("gymMode")}
+                Gym
               </button>
             </div>
           </div>
@@ -393,10 +400,10 @@ function WorkoutPlayerInner() {
 
         <div className="flex flex-wrap gap-2 text-xs">
           <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold">
-            {targetSets} {t("setsLabel")} × {phase.reps} {t("repsLabel")}
+            {targetSets} Sets × {phase.reps} Reps
           </span>
           <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold">
-            {t("restLabel")}: {phase.restLabel}
+            Rest: {phase.restLabel}
           </span>
           <span className="px-2.5 py-1 rounded-lg bg-[#FF4D2D]/15 border border-[#FF4D2D]/30 text-[#FF4D2D] font-bold">
             RPE {phase.rpe}
@@ -410,7 +417,7 @@ function WorkoutPlayerInner() {
           onClick={() => setWarmupOpen(!warmupOpen)}
           className="w-full px-4 py-3 flex items-center justify-between text-left"
         >
-          <span className="font-bold text-sm">{t("warmupTitle")}</span>
+          <span className="font-bold text-sm">5-Minute Warm-Up</span>
           {warmupOpen ? (
             <ChevronUp className="w-4 h-4 text-zinc-400" />
           ) : (
@@ -437,7 +444,7 @@ function WorkoutPlayerInner() {
                     {item.order}. {item.name}
                   </span>
                 </div>
-                <span className="text-zinc-400">{item.durationOrReps[lang]}</span>
+                <span className="text-zinc-400">{item.durationOrReps}</span>
               </label>
             ))}
           </div>
@@ -466,12 +473,12 @@ function WorkoutPlayerInner() {
                     </span>
                     {def?.isFinisher && (
                       <span className="px-2 py-0.5 rounded-md bg-[#FF4D2D]/20 text-[#FF4D2D] text-[10px] font-black">
-                        {t("finisherBadge")}
+                        FINISHER
                       </span>
                     )}
                     {isSuperset && (
                       <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-black">
-                        {t("supersetBadge")}
+                        SUPERSET
                       </span>
                     )}
                     {isMainTempo && (
@@ -482,7 +489,7 @@ function WorkoutPlayerInner() {
                         <Timer className="w-3 h-3" />
                         {tempoCount !== null
                           ? `Lowering: ${tempoCount}s`
-                          : t("tempoBadge")}
+                          : "3s LOWERING"}
                       </button>
                     )}
                   </div>
@@ -497,7 +504,7 @@ function WorkoutPlayerInner() {
                   className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-semibold hover:border-zinc-500 shrink-0"
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5" />
-                  {t("swapExercise")}
+                  Swap
                 </button>
               </div>
 
@@ -527,8 +534,8 @@ function WorkoutPlayerInner() {
               <div className="space-y-2">
                 <div className="grid grid-cols-12 gap-2 text-[11px] font-semibold text-zinc-400 px-1">
                   <div className="col-span-2">Set</div>
-                  <div className="col-span-4">{t("weightKg")}</div>
-                  <div className="col-span-4">{t("repsDone")}</div>
+                  <div className="col-span-4">Weight (kg)</div>
+                  <div className="col-span-4">Reps</div>
                   <div className="col-span-2 text-right">Done</div>
                 </div>
                 {ex.sets.map((s, setIdx) => (
@@ -593,7 +600,7 @@ function WorkoutPlayerInner() {
 
       {/* Cool-Down Checklist */}
       <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-2.5">
-        <h3 className="font-bold text-sm">{t("cooldownTitle")}</h3>
+        <h3 className="font-bold text-sm">Cool-Down &amp; Stretch</h3>
         {cooldown.map((item) => (
           <label
             key={item.id}
@@ -612,7 +619,7 @@ function WorkoutPlayerInner() {
                 {item.order}. {item.name}
               </span>
             </div>
-            <span className="text-zinc-400">{item.durationOrReps[lang]}</span>
+            <span className="text-zinc-400">{item.durationOrReps}</span>
           </label>
         ))}
       </div>
@@ -635,7 +642,7 @@ function WorkoutPlayerInner() {
                 }`}
               >
                 <div className="text-sm font-black">{r.value}</div>
-                <div className="text-[10px] truncate">{r.label[lang]}</div>
+                <div className="text-[10px] truncate">{r.label}</div>
               </button>
             ))}
           </div>
@@ -644,11 +651,7 @@ function WorkoutPlayerInner() {
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder={
-            lang === "en"
-              ? "Session notes (energy, form cues, pain/swap notes)..."
-              : "সেশন নোট (এনার্জি, ফর্ম বা অন্য কোনো নোট)..."
-          }
+          placeholder="Session notes (energy, form cues, pain/swap notes)..."
           rows={2}
           className="w-full rounded-xl bg-zinc-900 border border-zinc-800 p-3 text-xs text-white"
         />
@@ -666,7 +669,7 @@ function WorkoutPlayerInner() {
           className="w-full py-3.5 rounded-xl bg-[#FF4D2D] hover:bg-[#ff6245] disabled:opacity-50 text-white font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#FF4D2D]/25 transition"
         >
           <Save className="w-4 h-4" />
-          {saving ? t("saving") : t("finishSession")}
+          {saving ? "Saving..." : "Complete & Save Session"}
         </button>
       </div>
 
@@ -677,7 +680,7 @@ function WorkoutPlayerInner() {
             <Clock className="w-5 h-5 text-[#FF4D2D] animate-pulse" />
             <div>
               <div className="text-[11px] text-zinc-400 font-semibold">
-                {t("restTimer")}
+                Rest Timer
               </div>
               <div className="text-xl font-black font-mono">
                 {Math.floor(restRemaining / 60)}:
@@ -707,7 +710,7 @@ function WorkoutPlayerInner() {
               className="px-3 py-1.5 rounded-lg bg-[#FF4D2D] text-white text-xs font-bold flex items-center gap-1"
             >
               <SkipForward className="w-3.5 h-3.5" />
-              {t("skipRest")}
+              Skip
             </button>
           </div>
         </div>
@@ -718,9 +721,7 @@ function WorkoutPlayerInner() {
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
           <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#131318] p-4 max-h-[80vh] flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm">
-                {lang === "en" ? "Swap Exercise from Library" : "লাইব্রেরি থেকে এক্সারসাইজ বদলান"}
-              </h3>
+              <h3 className="font-bold text-sm">Swap Exercise from Library</h3>
               <button
                 onClick={() => setSwapTargetIdx(null)}
                 className="p-1 rounded-lg hover:bg-zinc-800"
@@ -735,7 +736,7 @@ function WorkoutPlayerInner() {
                 type="text"
                 value={swapQuery}
                 onChange={(e) => setSwapQuery(e.target.value)}
-                placeholder={t("searchLibrary")}
+                placeholder="Search exercises (e.g. Squat, Push Up, Curl)..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs"
               />
             </div>
@@ -745,8 +746,8 @@ function WorkoutPlayerInner() {
                 <button
                   key={a._id}
                   onClick={() => {
-                    setExercisesState((prev) =>
-                      prev.map((ex, idx) =>
+                    setExercisesOverride((prev) =>
+                      (prev ?? defaultExercises).map((ex, idx) =>
                         idx === swapTargetIdx
                           ? { ...ex, exerciseName: a.name, assetUrl: a.url }
                           : ex
@@ -756,7 +757,12 @@ function WorkoutPlayerInner() {
                   }}
                   className="text-left rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-[#FF4D2D] p-2 space-y-1.5 transition"
                 >
-                  <MediaPreview url={a.url} alt={a.name} className="w-full h-24" />
+                  <MediaPreview
+                    url={a.url}
+                    alt={a.name}
+                    mode="poster-hover"
+                    className="w-full h-24"
+                  />
                   <div className="text-xs font-bold line-clamp-1">{a.name}</div>
                   <div className="text-[10px] text-zinc-400">
                     {a.bodyPart} · {a.format.toUpperCase()}
@@ -765,22 +771,21 @@ function WorkoutPlayerInner() {
               ))}
               {swapAssets.length === 0 && (
                 <div className="col-span-2 py-8 text-center text-xs text-zinc-500">
-                  {lang === "en"
-                    ? "No assets found in database yet. Run upload:cloudinary or add via Admin."
-                    : "ডাটাবেজে কোনো অ্যাসেট পাওয়া যায়নি।"}
+                  No assets found in database yet. Run upload:cloudinary or add via Admin.
                 </div>
               )}
             </div>
           </div>
         </div>
       )}
+
       <ExerciseModal
         open={Boolean(fullscreenEx)}
         onClose={() => setFullscreenEx(null)}
         name={fullscreenEx?.name || ""}
         url={fullscreenEx?.url}
         bodyPart={fullscreenEx?.bodyPart}
-        subtitle={`${targetSets} ${t("setsLabel")} × ${phase.reps} ${t("repsLabel")} · RPE ${phase.rpe}`}
+        subtitle={`${targetSets} Sets × ${phase.reps} Reps · RPE ${phase.rpe}`}
       />
     </div>
   );

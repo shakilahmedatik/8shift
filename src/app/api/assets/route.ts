@@ -17,23 +17,58 @@ export async function GET(req: NextRequest) {
     const q = (searchParams.get("q") || "").trim();
     const bodyPart = (searchParams.get("bodyPart") || "").trim();
     const format = (searchParams.get("format") || "").trim();
+    const equipment = (searchParams.get("equipment") || "").trim();
+    const difficulty = (searchParams.get("difficulty") || "").trim();
+    const movementPattern = (searchParams.get("movementPattern") || "").trim();
+    const environment = (searchParams.get("environment") || "").trim();
+    const excludeJointStress = (searchParams.get("excludeJointStress") || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
     const page = Math.max(1, Number(searchParams.get("page") || 1));
     const limit = Math.min(60, Math.max(1, Number(searchParams.get("limit") || 24)));
 
-    const filter: Record<string, unknown> = {};
+    const filter: Record<string, unknown> = {
+      duplicateOf: { $exists: false },
+    };
+
     if (bodyPart && bodyPart !== "All") {
       filter.bodyPart = bodyPart;
     }
-    if (format === "gif" || format === "mp4") {
+    if (format === "gif" || format === "mp4" || format === "jpg" || format === "png") {
       filter.format = format;
+    } else if (format === "image") {
+      filter.format = { $in: ["gif", "jpg", "png"] };
+    }
+    if (equipment && equipment !== "all") {
+      filter.equipment = equipment;
+    }
+    if (difficulty && difficulty !== "all") {
+      filter.difficulty = difficulty;
+    }
+    if (movementPattern && movementPattern !== "all") {
+      filter.movementPattern = movementPattern;
+    }
+    if (environment === "home" || environment === "gym") {
+      filter.environment = { $in: [environment, "both"] };
+    }
+    if (excludeJointStress.length > 0) {
+      filter.jointStress = { $nin: excludeJointStress };
     }
     if (q) {
-      filter.name = { $regex: q, $options: "i" };
+      filter.$or = [
+        { name: { $regex: q, $options: "i" } },
+        { aliases: { $regex: q, $options: "i" } },
+        { primaryMuscle: { $regex: q, $options: "i" } },
+        { equipment: { $regex: q, $options: "i" } },
+        { tags: { $regex: q, $options: "i" } },
+      ];
     }
 
     const [assets, total] = await Promise.all([
       ExerciseAsset.find(filter)
-        .sort({ format: 1, name: 1 })
+        .sort({ needsReview: 1, format: 1, name: 1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),

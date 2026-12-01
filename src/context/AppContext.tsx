@@ -14,7 +14,6 @@ import {
   signInWithGoogle,
   signOut,
 } from "@/lib/firebase-client";
-import { DICT, DictKey, Lang } from "@/lib/i18n";
 import {
   PHASES,
   WARMUP_ITEMS,
@@ -39,7 +38,6 @@ export interface UserProfileData {
   isAdmin?: boolean;
   startDate: string;
   defaultMode: "home" | "gym";
-  language: Lang;
   showOnLeaderboard?: boolean;
   isBanned?: boolean;
   scheduleOverrides: ScheduleOverride[];
@@ -61,10 +59,8 @@ export interface ProgramExerciseDTO {
 export interface ProgramDayDTO {
   dayId: "A" | "B" | "C" | "D";
   code: string;
-  titleEn: string;
-  titleBn: string;
-  muscleFocusEn: string;
-  muscleFocusBn: string;
+  title: string;
+  muscleFocus: string;
   exercises: ProgramExerciseDTO[];
 }
 
@@ -73,9 +69,6 @@ interface AppContextValue {
   authLoading: boolean;
   isFirebaseConfigured: boolean;
   profile: UserProfileData | null;
-  lang: Lang;
-  setLang: (lang: Lang) => void;
-  t: (key: DictKey) => string;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   authFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -91,9 +84,10 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [authLoading, setAuthLoading] = useState<boolean>(() =>
+    Boolean(isFirebaseConfigured && auth)
+  );
   const [profile, setProfile] = useState<UserProfileData | null>(null);
-  const [lang, setLangState] = useState<Lang>("en");
   const [programDays, setProgramDays] = useState<ProgramDayDTO[]>([]);
 
   const refreshProgram = useCallback(async () => {
@@ -109,8 +103,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshProgram();
-  }, [refreshProgram]);
+    let active = true;
+    fetch("/api/program")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setProgramDays(data.days || []);
+        }
+      })
+      .catch((e) => console.error("Failed to fetch program:", e));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const authFetch = useCallback(
     async (url: string, init?: RequestInit) => {
@@ -129,7 +134,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
-      setAuthLoading(false);
       return;
     }
 
@@ -144,9 +148,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (res.ok) {
             const data = await res.json();
             setProfile(data.user);
-            if (data.user?.language === "bn" || data.user?.language === "en") {
-              setLangState(data.user.language);
-            }
           }
         } catch (err) {
           console.error("Failed to load profile:", err);
@@ -175,23 +176,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser, authFetch]
   );
 
-  const setLang = useCallback(
-    (newLang: Lang) => {
-      setLangState(newLang);
-      if (firebaseUser) {
-        updateProfile({ language: newLang });
-      }
-    },
-    [firebaseUser, updateProfile]
-  );
-
-  const t = useCallback(
-    (key: DictKey) => {
-      return DICT[key]?.[lang] ?? DICT[key]?.en ?? key;
-    },
-    [lang]
-  );
-
   const loginWithGoogle = useCallback(async () => {
     await signInWithGoogle();
   }, []);
@@ -208,9 +192,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authLoading,
         isFirebaseConfigured,
         profile,
-        lang,
-        setLang,
-        t,
         loginWithGoogle,
         logout,
         authFetch,

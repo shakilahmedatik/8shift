@@ -1,20 +1,15 @@
-export type LocalizedText = {
-  en: string;
-  bn: string;
-};
-
 export interface PhaseConfig {
   id: number;
   code: string;
-  name: LocalizedText;
+  name: string;
   weeks: [number, number];
   sets: number;
   reps: string;
   restSeconds: number;
   restLabel: string;
   rpe: string;
-  rpeDescription: LocalizedText;
-  note: LocalizedText;
+  rpeDescription: string;
+  note: string;
   hasSupersetLastTwo: boolean;
   has3SecEccentricMainLift: boolean;
 }
@@ -27,21 +22,21 @@ export interface ExerciseDefinition {
   home: {
     name: string;
     suggestedAssetFilename?: string;
-    notes?: LocalizedText;
+    notes?: string;
   };
   gym: {
     name: string;
     suggestedAssetFilename?: string;
-    notes?: LocalizedText;
+    notes?: string;
   };
 }
 
 export interface WorkoutDayDefinition {
   id: "A" | "B" | "C" | "D";
   code: string;
-  title: LocalizedText;
-  subtitle: LocalizedText;
-  muscleFocus: LocalizedText;
+  title: string;
+  subtitle: string;
+  muscleFocus: string;
   exercises: ExerciseDefinition[];
 }
 
@@ -49,14 +44,14 @@ export interface WarmupCoolDownItem {
   id: string;
   order: number;
   name: string;
-  durationOrReps: LocalizedText;
+  durationOrReps: string;
   seconds?: number;
 }
 
 export interface RetestBenchmarkDef {
   id: "pushups_60s" | "squats_60s" | "plank_max_sec" | "row_8rm_kg";
-  title: LocalizedText;
-  unit: LocalizedText;
+  title: string;
+  unit: string;
   type: "reps" | "seconds" | "weight";
   timerSeconds?: number;
 }
@@ -65,84 +60,60 @@ export const PHASES: PhaseConfig[] = [
   {
     id: 1,
     code: "P1",
-    name: { en: "Foundation", bn: "ভিত্তি (Foundation)" },
+    name: "Foundation",
     weeks: [1, 2],
     sets: 3,
     reps: "10–12",
     restSeconds: 60,
     restLabel: "60 sec",
     rpe: "6–7",
-    rpeDescription: {
-      en: "Comfortable effort (3–4+ reps in reserve)",
-      bn: "আরামদায়ক (রিজার্ভে ৩–৪+ রেপ)",
-    },
-    note: {
-      en: "Focus on form, not weight. If a rep looks ugly, it doesn't count.",
-      bn: "ফর্মে ফোকাস করুন, ওজনে নয়। কোনো রেপ যদি এলোমেলো লাগে, সেটা গণনায় ধরবেন না।",
-    },
+    rpeDescription: "Comfortable effort (3–4+ reps in reserve)",
+    note: "Focus on form, not weight. If a rep looks ugly, it doesn't count.",
     hasSupersetLastTwo: false,
     has3SecEccentricMainLift: false,
   },
   {
     id: 2,
     code: "P2",
-    name: { en: "Build", bn: "শক্তি বৃদ্ধি (Build)" },
+    name: "Build",
     weeks: [3, 4],
     sets: 4,
     reps: "8–10",
     restSeconds: 75,
     restLabel: "75 sec",
     rpe: "7–8",
-    rpeDescription: {
-      en: "Challenging (2–3 reps in reserve)",
-      bn: "চ্যালেঞ্জিং (রিজার্ভে ২–৩ রেপ)",
-    },
-    note: {
-      en: "Increase weight/difficulty only once every rep of every set looks like Phase 1's best rep. Pair the last two moves as a superset.",
-      bn: "ওজন বা কঠিনতা তখনই বাড়ান, যখন প্রতিটি সেটের প্রতিটি রেপ Phase 1-এর সেরা রেপের মতো দেখতে লাগে। শেষ দুইটা মুভ সুপারসেট হিসেবে করুন।",
-    },
+    rpeDescription: "Challenging (2–3 reps in reserve)",
+    note: "Increase weight or difficulty only once every rep of every set looks like Phase 1's best rep. Pair the last two moves as a superset.",
     hasSupersetLastTwo: true,
     has3SecEccentricMainLift: false,
   },
   {
     id: 3,
     code: "P3",
-    name: { en: "Intensify", bn: "তীব্রতা বৃদ্ধি (Intensify)" },
+    name: "Intensify",
     weeks: [5, 6],
     sets: 4,
     reps: "6–10",
     restSeconds: 90,
     restLabel: "90 sec",
     rpe: "8",
-    rpeDescription: {
-      en: "Hard (1–2 reps in reserve)",
-      bn: "কঠিন (রিজার্ভে ১–২ রেপ)",
-    },
-    note: {
-      en: "The 3-second lowering count applies to exercise #1 on every day. Keep the rest at your normal pace.",
-      bn: "৩-সেকেন্ডের এই গোনা শুধু প্রতিদিনের এক্সারসাইজ #১-এ প্রযোজ্য। বাকিগুলো স্বাভাবিক গতিতে করুন।",
-    },
+    rpeDescription: "Hard (1–2 reps in reserve)",
+    note: "The 3-second lowering count applies to exercise #1 on every day. Keep the rest at your normal pace.",
     hasSupersetLastTwo: true,
     has3SecEccentricMainLift: true,
   },
   {
     id: 4,
     code: "P4",
-    name: { en: "Peak", bn: "চূড়ান্ত পর্যায় (Peak)" },
+    name: "Peak",
     weeks: [7, 8],
     sets: 5,
     reps: "5–8",
     restSeconds: 105,
     restLabel: "90–120 sec",
     rpe: "9",
-    rpeDescription: {
-      en: "Near max effort (maybe 1 rep left)",
-      bn: "প্রায় সর্বোচ্চ (হয়তো আর ১ রেপ সম্ভব)",
-    },
-    note: {
-      en: "Week 7 = heaviest training. Week 8 = taper volume by half and retest your Week 1 benchmarks.",
-      bn: "Week 7 = সবচেয়ে ভারী ট্রেনিং। Week 8 = ভলিউম অর্ধেক কমিয়ে Week 1-এর বেঞ্চমার্কগুলো আবার টেস্ট করুন।",
-    },
+    rpeDescription: "Near max effort (maybe 1 rep left)",
+    note: "Week 7 = heaviest training. Week 8 = taper volume by half and retest your Week 1 benchmarks.",
     hasSupersetLastTwo: true,
     has3SecEccentricMainLift: true,
   },
@@ -153,32 +124,32 @@ export const WARMUP_ITEMS: WarmupCoolDownItem[] = [
     id: "warmup-1",
     order: 1,
     name: "Arm Circles",
-    durationOrReps: { en: "20 sec each direction", bn: "প্রতিদিকে ২০ সেকেন্ড" },
+    durationOrReps: "20 sec each direction",
     seconds: 40,
   },
   {
     id: "warmup-2",
     order: 2,
     name: "Bodyweight Squat",
-    durationOrReps: { en: "10 reps, slow", bn: "১০ রেপস, ধীরে" },
+    durationOrReps: "10 reps, slow",
   },
   {
     id: "warmup-3",
     order: 3,
     name: "Walking Knee Hug",
-    durationOrReps: { en: "10 steps each leg", bn: "প্রতি পায়ে ১০ স্টেপ" },
+    durationOrReps: "10 steps each leg",
   },
   {
     id: "warmup-4",
     order: 4,
     name: "Inchworm to Push-Up",
-    durationOrReps: { en: "5 reps", bn: "৫ রেপস" },
+    durationOrReps: "5 reps",
   },
   {
     id: "warmup-5",
     order: 5,
     name: "Jumping Jacks",
-    durationOrReps: { en: "30 sec", bn: "৩০ সেকেন্ড" },
+    durationOrReps: "30 sec",
     seconds: 30,
   },
 ];
@@ -188,35 +159,35 @@ export const COOLDOWN_ITEMS: WarmupCoolDownItem[] = [
     id: "cooldown-1",
     order: 1,
     name: "Standing Quad Stretch",
-    durationOrReps: { en: "30 sec each side", bn: "প্রতিপাশে ৩০ সেকেন্ড" },
+    durationOrReps: "30 sec each side",
     seconds: 60,
   },
   {
     id: "cooldown-2",
     order: 2,
     name: "Seated Hamstring Reach",
-    durationOrReps: { en: "30 sec each side", bn: "প্রতিপাশে ৩০ সেকেন্ড" },
+    durationOrReps: "30 sec each side",
     seconds: 60,
   },
   {
     id: "cooldown-3",
     order: 3,
     name: "Chest Doorway Stretch",
-    durationOrReps: { en: "30 sec each side", bn: "প্রতিপাশে ৩০ সেকেন্ড" },
+    durationOrReps: "30 sec each side",
     seconds: 60,
   },
   {
     id: "cooldown-4",
     order: 4,
     name: "Cross-Body Shoulder Stretch",
-    durationOrReps: { en: "30 sec each side", bn: "প্রতিপাশে ৩০ সেকেন্ড" },
+    durationOrReps: "30 sec each side",
     seconds: 60,
   },
   {
     id: "cooldown-5",
     order: 5,
     name: "Child's Pose",
-    durationOrReps: { en: "45 sec, breathe slowly", bn: "৪৫ সেকেন্ড, ধীরে শ্বাস নিন" },
+    durationOrReps: "45 sec, breathe slowly",
     seconds: 45,
   },
 ];
@@ -225,12 +196,9 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
   {
     id: "A",
     code: "DAY A",
-    title: { en: "Upper Body – Push", bn: "আপার বডি – পুশ" },
-    subtitle: { en: "A · Push", bn: "A · পুশ" },
-    muscleFocus: {
-      en: "Chest / Shoulders / Triceps",
-      bn: "চেস্ট / শোল্ডার / ট্রাইসেপস",
-    },
+    title: "Upper Body – Push",
+    subtitle: "A · Push",
+    muscleFocus: "Chest / Shoulders / Triceps",
     exercises: [
       {
         id: "A1",
@@ -238,7 +206,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Chest",
         home: {
           name: "Push-Up",
-          suggestedAssetFilename: "Push Up.gif",
+          suggestedAssetFilename: "Deficit Push Ups.gif",
         },
         gym: {
           name: "Barbell or Dumbbell Bench Press",
@@ -304,11 +272,11 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         isFinisher: true,
         home: {
           name: "Plank Shoulder Tap",
-          suggestedAssetFilename: "Plank.gif",
+          suggestedAssetFilename: "Plank With Hip Dip.gif",
         },
         gym: {
           name: "Cable Plank Press-Out",
-          suggestedAssetFilename: "Plank.gif",
+          suggestedAssetFilename: "Plank Front To Back.gif",
         },
       },
     ],
@@ -316,12 +284,9 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
   {
     id: "B",
     code: "DAY B",
-    title: { en: "Lower Body", bn: "লোয়ার বডি" },
-    subtitle: { en: "B · Legs", bn: "B · লেগস" },
-    muscleFocus: {
-      en: "Quads / Glutes / Hamstrings / Calves",
-      bn: "কোয়াড / গ্লুটস / হ্যামস্ট্রিং / ক্যালফ",
-    },
+    title: "Lower Body",
+    subtitle: "B · Legs",
+    muscleFocus: "Quads / Glutes / Hamstrings / Calves",
     exercises: [
       {
         id: "B1",
@@ -329,11 +294,11 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Legs",
         home: {
           name: "Bodyweight Squat",
-          suggestedAssetFilename: "Squat.gif",
+          suggestedAssetFilename: "Squat 3.gif",
         },
         gym: {
           name: "Barbell Back Squat",
-          suggestedAssetFilename: "Barbell Squat.gif",
+          suggestedAssetFilename: "Squat Free With Barbell.gif",
         },
       },
       {
@@ -342,7 +307,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Legs",
         home: {
           name: "Walking Lunge",
-          suggestedAssetFilename: "Dumbbell Walking Lunges.gif",
+          suggestedAssetFilename: "Lunge Free.gif",
         },
         gym: {
           name: "Dumbbell Walking Lunge",
@@ -359,7 +324,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         },
         gym: {
           name: "Barbell Hip Thrust",
-          suggestedAssetFilename: "Hip Thrust.gif",
+          suggestedAssetFilename: "Barbell Hip Thrust.gif",
         },
       },
       {
@@ -368,7 +333,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Legs",
         home: {
           name: "Romanian Deadlift (DB)",
-          suggestedAssetFilename: "Barbell Romanian Deadlift Movement.gif",
+          suggestedAssetFilename: "Stiff-leg Deadlift With Dumbbells.gif",
         },
         gym: {
           name: "Barbell Romanian Deadlift",
@@ -395,7 +360,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         isFinisher: true,
         home: {
           name: "Wall Sit",
-          suggestedAssetFilename: "Leg Press.gif",
+          suggestedAssetFilename: "Sumo Squat Weight Body.gif",
         },
         gym: {
           name: "Leg Press Hold",
@@ -407,12 +372,9 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
   {
     id: "C",
     code: "DAY C",
-    title: { en: "Upper Body – Pull", bn: "আপার বডি – পুল" },
-    subtitle: { en: "C · Pull", bn: "C · পুল" },
-    muscleFocus: {
-      en: "Back / Biceps / Rear Delts",
-      bn: "ব্যাক / বাইসেপস / রেয়ার ডেল্টস",
-    },
+    title: "Upper Body – Pull",
+    subtitle: "C · Pull",
+    muscleFocus: "Back / Biceps / Rear Delts",
     exercises: [
       {
         id: "C1",
@@ -420,11 +382,11 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Back",
         home: {
           name: "Bent-Over Dumbbell Row",
-          suggestedAssetFilename: "Row With Barbell On Wrist.gif",
+          suggestedAssetFilename: "Row Free With Dumbbells.gif",
         },
         gym: {
           name: "Barbell Row",
-          suggestedAssetFilename: "Row With Barbell On Wrist.gif",
+          suggestedAssetFilename: "Bent Over Row Pronated.gif",
         },
       },
       {
@@ -498,12 +460,9 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
   {
     id: "D",
     code: "DAY D",
-    title: { en: "Full Body + Core", bn: "ফুল বডি + কোর" },
-    subtitle: { en: "D · Core", bn: "D · কোর" },
-    muscleFocus: {
-      en: "Conditioning / Core / Mobility",
-      bn: "কন্ডিশনিং / কোর / মোবিলিটি",
-    },
+    title: "Full Body + Core",
+    subtitle: "D · Core",
+    muscleFocus: "Conditioning / Core / Mobility",
     exercises: [
       {
         id: "D1",
@@ -511,11 +470,11 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Legs",
         home: {
           name: "Burpee",
-          suggestedAssetFilename: "Squat.gif",
+          suggestedAssetFilename: "Jump Squat.gif",
         },
         gym: {
           name: "Burpee Box Step-Up",
-          suggestedAssetFilename: "Squat.gif",
+          suggestedAssetFilename: "Jump Squat.gif",
         },
       },
       {
@@ -524,11 +483,11 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Legs",
         home: {
           name: "Dumbbell Swing",
-          suggestedAssetFilename: "Hip Thrust.gif",
+          suggestedAssetFilename: "Bodyweight Hip Thrust.gif",
         },
         gym: {
           name: "Kettlebell Swing",
-          suggestedAssetFilename: "Hip Thrust.gif",
+          suggestedAssetFilename: "Stiff-leg Deadlift Single-side With Kettibel.gif",
         },
       },
       {
@@ -537,11 +496,11 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Abs",
         home: {
           name: "Mountain Climbers",
-          suggestedAssetFilename: "Plank.gif",
+          suggestedAssetFilename: "Mountain Climber.gif",
         },
         gym: {
           name: "Mountain Climbers (sliders)",
-          suggestedAssetFilename: "Plank.gif",
+          suggestedAssetFilename: "Mountain Climber.gif",
         },
       },
       {
@@ -592,55 +551,43 @@ export type ScheduleSlotType = "A" | "B" | "C" | "D" | "Walk" | "Mobility" | "Ac
 
 export const DEFAULT_WEEKLY_PATTERN: {
   dayIndex: number; // 0 = first day of user's week (default Sat in blueprint)
-  defaultLabel: LocalizedText;
+  defaultLabel: string;
   type: ScheduleSlotType;
 }[] = [
-  { dayIndex: 0, defaultLabel: { en: "Sat", bn: "শনি" }, type: "A" },
-  { dayIndex: 1, defaultLabel: { en: "Sun", bn: "রবি" }, type: "B" },
-  { dayIndex: 2, defaultLabel: { en: "Mon", bn: "সোম" }, type: "Walk" },
-  { dayIndex: 3, defaultLabel: { en: "Tue", bn: "মঙ্গল" }, type: "C" },
-  { dayIndex: 4, defaultLabel: { en: "Wed", bn: "বুধ" }, type: "D" },
-  { dayIndex: 5, defaultLabel: { en: "Thu", bn: "বৃহ" }, type: "Mobility" },
-  { dayIndex: 6, defaultLabel: { en: "Fri", bn: "শুক্র" }, type: "ActiveRec" },
+  { dayIndex: 0, defaultLabel: "Sat", type: "A" },
+  { dayIndex: 1, defaultLabel: "Sun", type: "B" },
+  { dayIndex: 2, defaultLabel: "Mon", type: "Walk" },
+  { dayIndex: 3, defaultLabel: "Tue", type: "C" },
+  { dayIndex: 4, defaultLabel: "Wed", type: "D" },
+  { dayIndex: 5, defaultLabel: "Thu", type: "Mobility" },
+  { dayIndex: 6, defaultLabel: "Fri", type: "ActiveRec" },
 ];
 
 export const RETEST_BENCHMARKS: RetestBenchmarkDef[] = [
   {
     id: "pushups_60s",
-    title: {
-      en: "Max Push-Ups in 60 seconds",
-      bn: "৬০ সেকেন্ডে সর্বোচ্চ Push-Up",
-    },
-    unit: { en: "reps", bn: "রেপস" },
+    title: "Max Push-Ups in 60 seconds",
+    unit: "reps",
     type: "reps",
     timerSeconds: 60,
   },
   {
     id: "squats_60s",
-    title: {
-      en: "Bodyweight Squat: max reps in 60 seconds",
-      bn: "Bodyweight Squat: ৬০ সেকেন্ডে সর্বোচ্চ reps",
-    },
-    unit: { en: "reps", bn: "রেপস" },
+    title: "Bodyweight Squat: max reps in 60 seconds",
+    unit: "reps",
     type: "reps",
     timerSeconds: 60,
   },
   {
     id: "plank_max_sec",
-    title: {
-      en: "Plank Hold: max time",
-      bn: "Plank Hold: সর্বোচ্চ সময়",
-    },
-    unit: { en: "sec", bn: "সেকেন্ড" },
+    title: "Plank Hold: max time",
+    unit: "sec",
     type: "seconds",
   },
   {
     id: "row_8rm_kg",
-    title: {
-      en: "Row/Pull exercise: heaviest weight for 8 clean reps",
-      bn: "Row/Pull exercise: ৮ ক্লিন রেপের জন্য সর্বোচ্চ ওজন",
-    },
-    unit: { en: "kg", bn: "কেজি" },
+    title: "Row/Pull exercise: heaviest weight for 8 clean reps",
+    unit: "kg",
     type: "weight",
   },
 ];
@@ -648,33 +595,33 @@ export const RETEST_BENCHMARKS: RetestBenchmarkDef[] = [
 export const RPE_SCALE = [
   {
     value: 10,
-    label: { en: "Max effort", bn: "সর্বোচ্চ effort" },
-    desc: { en: "Could not do one more rep.", bn: "আর একটা রেপও করা সম্ভব না।" },
+    label: "Max effort",
+    desc: "Could not do one more rep.",
   },
   {
     value: 9,
-    label: { en: "Near max", bn: "প্রায় ম্যাক্স" },
-    desc: { en: "Maybe 1 more rep possible.", bn: "হয়তো আর ১ রেপ সম্ভব।" },
+    label: "Near max",
+    desc: "Maybe 1 more rep possible.",
   },
   {
     value: 8,
-    label: { en: "Hard", bn: "কঠিন" },
-    desc: { en: "2 reps left in the tank.", bn: "ট্যাংকে ২ রেপ বাকি।" },
+    label: "Hard",
+    desc: "2 reps left in the tank.",
   },
   {
     value: 7,
-    label: { en: "Challenging", bn: "চ্যালেঞ্জিং" },
-    desc: { en: "3 reps left in the tank.", bn: "ট্যাংকে ৩ রেপ বাকি।" },
+    label: "Challenging",
+    desc: "3 reps left in the tank.",
   },
   {
     value: 6,
-    label: { en: "Moderate", bn: "মাঝারি" },
-    desc: { en: "4+ reps left, breathing up.", bn: "৪+ রেপ বাকি, শ্বাস দ্রুত হচ্ছে।" },
+    label: "Moderate",
+    desc: "4+ reps left, breathing up.",
   },
   {
     value: 5,
-    label: { en: "Easy", bn: "সহজ" },
-    desc: { en: "Warm-up weight, no real effort.", bn: "ওয়ার্ম-আপ ওজন, আসল কোনো effort নেই।" },
+    label: "Easy",
+    desc: "Warm-up weight, no real effort.",
   },
 ];
 

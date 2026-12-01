@@ -15,7 +15,7 @@ export function ProtectedRoute({
   requireAdmin = false,
 }: ProtectedRouteProps) {
   const router = useRouter();
-  const { firebaseUser, authLoading, profile, lang, t, loginWithGoogle } = useApp();
+  const { firebaseUser, authLoading, profile, loginWithGoogle } = useApp();
 
   const isAdmin = Boolean(profile?.isAdmin || profile?.role === "admin");
 
@@ -38,19 +38,15 @@ export function ProtectedRoute({
     return (
       <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center space-y-3 my-6">
         <Lock className="w-10 h-10 text-[#FF4D2D] mx-auto" />
-        <h2 className="text-xl font-black">
-          {lang === "en" ? "Sign in required" : "সাইন ইন প্রয়োজন"}
-        </h2>
+        <h2 className="text-xl font-black">Sign in required</h2>
         <p className="text-xs text-zinc-400">
-          {lang === "en"
-            ? "This page is protected. Sign in with Google for free to track your workouts."
-            : "এই পেজটি সুরক্ষিত। ফ্রি-তে ওয়ার্কআউট ট্র্যাক করতে Google দিয়ে সাইন ইন করুন।"}
+          This page is protected. Sign in with Google for free to track your workouts.
         </p>
         <button
           onClick={loginWithGoogle}
           className="px-5 py-2.5 rounded-xl bg-[#FF4D2D] text-white text-xs font-bold"
         >
-          {t("signInGoogle")}
+          Continue with Google
         </button>
       </div>
     );
@@ -60,13 +56,9 @@ export function ProtectedRoute({
     return (
       <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-8 text-center space-y-2 my-6">
         <Ban className="w-10 h-10 text-rose-400 mx-auto" />
-        <h2 className="text-lg font-black text-rose-200">
-          {lang === "en" ? "Account Suspended" : "অ্যাকাউন্ট স্থগিত করা হয়েছে"}
-        </h2>
+        <h2 className="text-lg font-black text-rose-200">Account Suspended</h2>
         <p className="text-xs text-rose-300/80">
-          {lang === "en"
-            ? "Your account has been suspended by an administrator."
-            : "অ্যাডমিন দ্বারা আপনার অ্যাকাউন্টটি স্থগিত করা হয়েছে।"}
+          Your account has been suspended by an administrator.
         </p>
       </div>
     );

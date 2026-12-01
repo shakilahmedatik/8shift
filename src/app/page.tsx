@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   Flame,
@@ -14,6 +14,7 @@ import {
   Droplets,
   Moon,
   Utensils,
+  Wheat,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { getPhaseForWeek } from "@/lib/program-data";
@@ -36,8 +37,6 @@ export default function DashboardPage() {
     firebaseUser,
     authLoading,
     profile,
-    lang,
-    t,
     authFetch,
     programDays,
     updateProfile,
@@ -45,11 +44,11 @@ export default function DashboardPage() {
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [alerts, setAlerts] = useState<TwoForTwoAlert[]>([]);
-  const [nowMs, setNowMs] = useState<number | null>(null);
-
-  useEffect(() => {
-    setNowMs(Date.now());
-  }, []);
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
   useEffect(() => {
     if (!firebaseUser) return;
@@ -68,12 +67,12 @@ export default function DashboardPage() {
   }, [firebaseUser, authFetch]);
 
   const currentWeek = useMemo(() => {
-    if (!profile?.startDate || nowMs === null) return 1;
+    if (!profile?.startDate || !isClient) return 1;
     const start = new Date(profile.startDate + "T00:00:00");
-    const diffDays = Math.floor((nowMs - start.getTime()) / 86400000);
+    const diffDays = Math.floor((Date.now() - start.getTime()) / 86400000);
     const week = Math.floor(diffDays / 7) + 1;
     return Math.max(1, Math.min(8, week));
-  }, [profile?.startDate, nowMs]);
+  }, [profile?.startDate, isClient]);
 
   const phase = getPhaseForWeek(currentWeek);
   const mode = profile?.defaultMode || "home";
@@ -114,12 +113,12 @@ export default function DashboardPage() {
           <div>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-lime-400/15 text-lime-300 border border-lime-400/30">
               <Sparkles className="w-3 h-3" />
-              {t("weekLabel")} {currentWeek} / 8 · {phase.code} · {phase.name[lang]}
+              Week {currentWeek} / 8 · {phase.code} · {phase.name}
             </span>
             <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">
-              {t("appTitle")}{" "}
+              8Shift{" "}
               <span className="text-[#FF4D2D] font-extrabold text-lg sm:text-xl">
-                {t("appSubtitle")}
+                8-Week Body Transformation
               </span>
             </h1>
           </div>
@@ -127,7 +126,7 @@ export default function DashboardPage() {
           {/* Progress Pill */}
           <div className="rounded-xl bg-zinc-900/90 border border-zinc-800 px-3.5 py-2 text-right">
             <div className="text-[11px] text-zinc-400 uppercase font-semibold">
-              {lang === "en" ? "Workouts Done" : "সম্পন্ন ওয়ার্কআউট"}
+              Workouts Done
             </div>
             <div className="text-xl font-black text-white">
               {completedCount}{" "}
@@ -141,34 +140,34 @@ export default function DashboardPage() {
         {/* Phase Targets Strip */}
         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">{t("setsLabel")}</div>
+            <div className="text-[11px] text-zinc-400">Sets</div>
             <div className="text-base font-bold">
               {currentWeek === 8 ? `${Math.ceil(phase.sets / 2)} (Taper)` : phase.sets}
             </div>
           </div>
           <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">{t("repsLabel")}</div>
+            <div className="text-[11px] text-zinc-400">Reps</div>
             <div className="text-base font-bold">{phase.reps}</div>
           </div>
           <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">{t("restLabel")}</div>
+            <div className="text-[11px] text-zinc-400">Rest</div>
             <div className="text-base font-bold">{phase.restLabel}</div>
           </div>
           <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">{t("rpeLabel")}</div>
+            <div className="text-[11px] text-zinc-400">RPE</div>
             <div className="text-base font-bold text-[#FF4D2D]">RPE {phase.rpe}</div>
           </div>
         </div>
 
         <p className="mt-3 text-xs text-zinc-300 leading-relaxed">
-          {phase.note[lang]}
+          {phase.note}
         </p>
 
         {currentWeek === 8 && (
           <div className="mt-3 rounded-xl bg-lime-400/10 border border-lime-400/30 px-3 py-2 text-xs font-semibold text-lime-300">
-            {t("taperBadge")} —{" "}
+            WEEK 8 TAPER: Half Volume + Retest —{" "}
             <Link href="/progress" className="underline">
-              {lang === "en" ? "Open Retest Form" : "রিটেস্ট ফর্ম খুলুন"}
+              Open Retest Form
             </Link>
           </div>
         )}
@@ -179,7 +178,7 @@ export default function DashboardPage() {
         <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
           <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{t("twoForTwoAlert")}</span>
+            <span>2-for-2 Rule Triggered: Ready to increase weight or difficulty!</span>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {alerts.map((a) => (
@@ -201,47 +200,40 @@ export default function DashboardPage() {
             <div>
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#FF4D2D]">
                 <Flame className="w-4 h-4" />
-                <span>
-                  {lang === "en" ? "Up Next" : "পরবর্তী সেশন"} · {nextDay.code}
-                </span>
+                <span>Up Next · {nextDay.code}</span>
               </div>
-              <h2 className="mt-1 text-xl font-extrabold">
-                {lang === "en" ? nextDay.titleEn : nextDay.titleBn}
-              </h2>
+              <h2 className="mt-1 text-xl font-extrabold">{nextDay.title}</h2>
               <p className="text-xs text-zinc-400">
-                {lang === "en" ? nextDay.muscleFocusEn : nextDay.muscleFocusBn} ·{" "}
-                {nextDay.exercises.length} {lang === "en" ? "exercises" : "টি এক্সারসাইজ"}
+                {nextDay.muscleFocus} · {nextDay.exercises.length} exercises
               </p>
             </div>
 
             <div className="flex items-center gap-2">
-              {firebaseUser && (
-                <button
-                  onClick={() =>
-                    updateProfile({ defaultMode: mode === "home" ? "gym" : "home" })
-                  }
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-semibold"
-                >
-                  {mode === "home" ? (
-                    <>
-                      <HomeIcon className="w-3.5 h-3.5 text-lime-400" />
-                      {t("homeMode")}
-                    </>
-                  ) : (
-                    <>
-                      <Building2 className="w-3.5 h-3.5 text-[#FF4D2D]" />
-                      {t("gymMode")}
-                    </>
-                  )}
-                </button>
-              )}
+              <button
+                onClick={() =>
+                  updateProfile({ defaultMode: mode === "home" ? "gym" : "home" })
+                }
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-semibold"
+              >
+                {mode === "home" ? (
+                  <>
+                    <HomeIcon className="w-3.5 h-3.5 text-lime-400" />
+                    Home
+                  </>
+                ) : (
+                  <>
+                    <Building2 className="w-3.5 h-3.5 text-[#FF4D2D]" />
+                    Gym
+                  </>
+                )}
+              </button>
 
               <Link
                 href={`/workout/${nextDay.dayId}?week=${currentWeek}&mode=${mode}`}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF4D2D] hover:bg-[#ff6245] text-white text-sm font-bold shadow-lg shadow-[#FF4D2D]/20 transition"
               >
                 <Play className="w-4 h-4 fill-current" />
-                {t("startWorkout")}
+                Start Workout
               </Link>
             </div>
           </div>
@@ -252,15 +244,13 @@ export default function DashboardPage() {
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-            {lang === "en"
-              ? `Week ${currentWeek} Training Days`
-              : `সপ্তাহ ${currentWeek}-এর ট্রেনিং ডে`}
+            Week {currentWeek} Training Days
           </h3>
           <Link
             href="/calendar"
             className="text-xs font-semibold text-[#FF4D2D] hover:underline flex items-center gap-0.5"
           >
-            {lang === "en" ? "Full 8-Week Calendar" : "পুরো ৮-সপ্তাহের ক্যালেন্ডার"}
+            Full 8-Week Calendar
             <ChevronRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -281,16 +271,12 @@ export default function DashboardPage() {
                     <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-zinc-800 text-xs font-black text-white group-hover:bg-[#FF4D2D] transition">
                       {day.dayId}
                     </span>
-                    <span className="font-bold text-sm">
-                      {lang === "en" ? day.titleEn : day.titleBn}
-                    </span>
+                    <span className="font-bold text-sm">{day.title}</span>
                     {isDone && (
                       <CheckCircle2 className="w-4 h-4 text-lime-400 shrink-0" />
                     )}
                   </div>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    {lang === "en" ? day.muscleFocusEn : day.muscleFocusBn}
-                  </p>
+                  <p className="mt-1 text-xs text-zinc-400">{day.muscleFocus}</p>
                 </div>
                 <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white transition shrink-0" />
               </Link>
@@ -299,48 +285,45 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Nutrition & Recovery Quick Tips */}
+      {/* Nutrition & Recovery Rules (All 4 Blueprint Rules) */}
       <section className="rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-3">
         <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-          {t("nutritionTitle")}
+          Nutrition & Recovery Rules
         </h3>
-        <div className="grid sm:grid-cols-3 gap-2.5 text-xs">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
           <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
             <Utensils className="w-4 h-4 text-[#FF4D2D] shrink-0 mt-0.5" />
             <div>
-              <div className="font-bold text-zinc-100">
-                {lang === "en" ? "Protein First & Portion Rice" : "আগে প্রোটিন ও ভাত পরিমাণমতো"}
-              </div>
+              <div className="font-bold text-zinc-100">Protein First</div>
               <p className="text-zinc-400 mt-0.5">
-                {lang === "en"
-                  ? "Palm-sized protein (egg, fish, chicken, dal, paneer) at every meal."
-                  : "প্রতিবেলা হাতের তালুর সমান প্রোটিন (ডিম, মাছ, মুরগি, ডাল, পনির) রাখুন।"}
+                Aim for a palm-sized protein source (eggs, fish, chicken, lentils, paneer) at every meal.
+              </p>
+            </div>
+          </div>
+          <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
+            <Wheat className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-zinc-100">Portion Carbs, Don&apos;t Starve</div>
+              <p className="text-zinc-400 mt-0.5">
+                Rice and carbs aren&apos;t the enemy — portion them around training so your lifts stay strong.
               </p>
             </div>
           </div>
           <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
             <Droplets className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
             <div>
-              <div className="font-bold text-zinc-100">
-                {lang === "en" ? "Water Before Hunger" : "খিদে লাগার আগেই পানি"}
-              </div>
+              <div className="font-bold text-zinc-100">Water Before Hunger</div>
               <p className="text-zinc-400 mt-0.5">
-                {lang === "en"
-                  ? "Afternoon hunger is often dehydration. Drink water first, snack second."
-                  : "বিকেলের অনেক 'খিদে' আসলে ডিহাইড্রেশন। আগে পানি, তারপর স্ন্যাক্স।"}
+                Afternoon hunger is often dehydration. Drink water first, snack second.
               </p>
             </div>
           </div>
           <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
             <Moon className="w-4 h-4 text-lime-400 shrink-0 mt-0.5" />
             <div>
-              <div className="font-bold text-zinc-100">
-                {lang === "en" ? "Protect 7+ Hours Sleep" : "৭+ ঘণ্টা ঘুম নিশ্চিত করুন"}
-              </div>
+              <div className="font-bold text-zinc-100">Protect 7+ Hours Sleep</div>
               <p className="text-zinc-400 mt-0.5">
-                {lang === "en"
-                  ? "Muscle repair happens during sleep. Never stack missed workouts back-to-back."
-                  : "ঘুমের সময়ই মাসল রিপেয়ার হয়। মিসড ওয়ার্কআউট কখনো পরপর ডাবল করবেন না।"}
+                Muscle repair happens during sleep. Never stack missed workouts back-to-back.
               </p>
             </div>
           </div>

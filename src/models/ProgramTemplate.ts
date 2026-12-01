@@ -16,10 +16,8 @@ export interface IProgramExerciseMapping {
 export interface IProgramDay {
   dayId: "A" | "B" | "C" | "D";
   code: string;
-  titleEn: string;
-  titleBn: string;
-  muscleFocusEn: string;
-  muscleFocusBn: string;
+  title: string;
+  muscleFocus: string;
   exercises: IProgramExerciseMapping[];
 }
 
@@ -50,10 +48,8 @@ const ProgramDaySchema = new Schema<IProgramDay>(
   {
     dayId: { type: String, enum: ["A", "B", "C", "D"], required: true },
     code: { type: String, required: true },
-    titleEn: { type: String, required: true },
-    titleBn: { type: String, required: true },
-    muscleFocusEn: { type: String, required: true },
-    muscleFocusBn: { type: String, required: true },
+    title: { type: String, required: true },
+    muscleFocus: { type: String, required: true },
     exercises: { type: [ProgramExerciseMappingSchema], default: [] },
   },
   { _id: false }

@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import { Search, Library as LibraryIcon, Maximize2 } from "lucide-react";
-import { useApp } from "@/context/AppContext";
 import { MediaPreview } from "@/components/MediaPreview";
 import { ExerciseModal } from "@/components/ExerciseModal";
 
@@ -10,8 +9,15 @@ interface AssetItem {
   _id: string;
   name: string;
   bodyPart: string;
-  format: "gif" | "mp4";
+  format: "gif" | "mp4" | "jpg" | "png";
   url: string;
+  primaryMuscle?: string;
+  secondaryMuscles?: string[];
+  movementPattern?: string;
+  equipment?: string[];
+  difficulty?: "beginner" | "intermediate" | "advanced";
+  environment?: "home" | "gym" | "both";
+  formCues?: string[];
 }
 
 const BODY_PARTS = [
@@ -26,55 +32,64 @@ const BODY_PARTS = [
 ];
 
 export default function LibraryPage() {
-  const { t, lang } = useApp();
   const [q, setQ] = useState("");
   const [bodyPart, setBodyPart] = useState("All");
   const [format, setFormat] = useState("all");
+  const [equipment, setEquipment] = useState("all");
+  const [difficulty, setDifficulty] = useState("all");
   const [page, setPage] = useState(1);
   const [assets, setAssets] = useState<AssetItem[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
-    const params = new URLSearchParams({
-      page: String(page),
-      limit: "24",
-    });
-    if (q.trim()) params.set("q", q.trim());
-    if (bodyPart !== "All") params.set("bodyPart", bodyPart);
-    if (format !== "all") params.set("format", format);
+  const requestParams = new URLSearchParams({
+    page: String(page),
+    limit: "24",
+  });
+  if (q.trim()) requestParams.set("q", q.trim());
+  if (bodyPart !== "All") requestParams.set("bodyPart", bodyPart);
+  if (format !== "all") requestParams.set("format", format);
+  if (equipment !== "all") requestParams.set("equipment", equipment);
+  if (difficulty !== "all") requestParams.set("difficulty", difficulty);
+  const requestKey = requestParams.toString();
+  const loading = loadedKey !== requestKey;
 
-    fetch(`/api/assets?${params.toString()}`)
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/assets?${requestKey}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d) {
-          setAssets(d.assets || []);
-          setTotal(d.total || 0);
-          setTotalPages(d.totalPages || 1);
-        }
+        if (!active || !d) return;
+        setAssets(d.assets || []);
+        setTotal(d.total || 0);
+        setTotalPages(d.totalPages || 1);
       })
-      .finally(() => setLoading(false));
-  }, [q, bodyPart, format, page]);
+      .finally(() => {
+        if (active) setLoadedKey(requestKey);
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestKey]);
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
           <LibraryIcon className="w-6 h-6 text-[#FF4D2D]" />
-          {lang === "en" ? "Exercise Media Library" : "এক্সারসাইজ মিডিয়া লাইব্রেরি"}
+          Exercise Media Library
         </h1>
         <span className="text-xs text-zinc-400 font-semibold">
-          {total} {lang === "en" ? "assets" : "টি অ্যাসেট"}
+          {total} assets
         </span>
       </div>
 
       {/* Filters */}
       <div className="space-y-3">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap gap-2">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-3" />
             <input
               type="text"
@@ -83,10 +98,41 @@ export default function LibraryPage() {
                 setQ(e.target.value);
                 setPage(1);
               }}
-              placeholder={t("searchLibrary")}
+              placeholder="Search exercises, muscles, equipment (e.g. Squat, Push Up, Dumbbell)..."
               className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#131318] border border-zinc-800 text-xs text-white"
             />
           </div>
+          <select
+            value={equipment}
+            onChange={(e) => {
+              setEquipment(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-xl bg-[#131318] border border-zinc-800 px-3 py-2 text-xs font-bold"
+          >
+            <option value="all">All Equipment</option>
+            <option value="bodyweight">Bodyweight</option>
+            <option value="dumbbell">Dumbbell</option>
+            <option value="barbell">Barbell</option>
+            <option value="cable">Cable</option>
+            <option value="machine">Machine</option>
+            <option value="kettlebell">Kettlebell</option>
+            <option value="band">Resistance Band</option>
+            <option value="smith-machine">Smith Machine</option>
+          </select>
+          <select
+            value={difficulty}
+            onChange={(e) => {
+              setDifficulty(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-xl bg-[#131318] border border-zinc-800 px-3 py-2 text-xs font-bold"
+          >
+            <option value="all">All Levels</option>
+            <option value="beginner">Beginner</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="advanced">Advanced</option>
+          </select>
           <select
             value={format}
             onChange={(e) => {
@@ -95,9 +141,10 @@ export default function LibraryPage() {
             }}
             className="rounded-xl bg-[#131318] border border-zinc-800 px-3 py-2 text-xs font-bold"
           >
-            <option value="all">GIF + MP4</option>
+            <option value="all">All Formats</option>
             <option value="gif">GIF Only</option>
             <option value="mp4">MP4 Only</option>
+            <option value="image">Images</option>
           </select>
         </div>
 
@@ -133,9 +180,7 @@ export default function LibraryPage() {
         </div>
       ) : assets.length === 0 ? (
         <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center text-xs text-zinc-400">
-          {lang === "en"
-            ? "No media assets found. Run `npm run upload:cloudinary` in `web/` or add external Cloudinary URLs in Admin."
-            : "কোনো মিডিয়া অ্যাসেট পাওয়া যায়নি।"}
+          No media assets found. Run <code className="text-zinc-200">npm run upload:cloudinary</code> in <code className="text-zinc-200">web/</code> or add external Cloudinary URLs in Admin.
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -147,7 +192,12 @@ export default function LibraryPage() {
               className="group text-left rounded-2xl border border-zinc-800 bg-[#131318] hover:border-[#FF4D2D] p-2.5 space-y-2 transition relative"
             >
               <div className="relative">
-                <MediaPreview url={a.url} alt={a.name} className="w-full h-36" />
+                <MediaPreview
+                  url={a.url}
+                  alt={a.name}
+                  mode="poster-hover"
+                  className="w-full h-36"
+                />
                 <span className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-white opacity-80 group-hover:opacity-100">
                   <Maximize2 className="w-3.5 h-3.5" />
                 </span>
@@ -155,8 +205,11 @@ export default function LibraryPage() {
               <div>
                 <div className="text-xs font-bold line-clamp-1">{a.name}</div>
                 <div className="text-[10px] text-zinc-400 flex items-center justify-between mt-0.5">
-                  <span>{a.bodyPart}</span>
-                  <span className="uppercase font-bold text-[#FF4D2D]">
+                  <span className="truncate">
+                    {a.primaryMuscle || a.bodyPart}
+                    {a.equipment?.[0] ? ` · ${a.equipment[0]}` : ""}
+                  </span>
+                  <span className="uppercase font-bold text-[#FF4D2D] shrink-0 ml-1">
                     {a.format}
                   </span>
                 </div>
@@ -196,6 +249,10 @@ export default function LibraryPage() {
         url={selectedAsset?.url}
         bodyPart={selectedAsset?.bodyPart}
         format={selectedAsset?.format}
+        primaryMuscle={selectedAsset?.primaryMuscle}
+        equipment={selectedAsset?.equipment}
+        difficulty={selectedAsset?.difficulty}
+        formCues={selectedAsset?.formCues}
       />
     </div>
   );

@@ -24,9 +24,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     authLoading,
     isFirebaseConfigured,
     profile,
-    lang,
-    setLang,
-    t,
     loginWithGoogle,
     logout,
     updateProfile,
@@ -36,16 +33,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mode = profile?.defaultMode || "home";
 
   const navItems = [
-    { href: "/", label: t("navToday"), icon: Dumbbell },
+    { href: "/", label: "Today", icon: Dumbbell },
     ...(firebaseUser
       ? [
-          { href: "/calendar", label: t("navCalendar"), icon: Calendar },
-          { href: "/progress", label: t("navProgress"), icon: TrendingUp },
+          { href: "/calendar", label: "8-Week", icon: Calendar },
+          { href: "/progress", label: "Progress", icon: TrendingUp },
         ]
       : []),
-    { href: "/library", label: t("navLibrary"), icon: Library },
-    { href: "/leaderboard", label: t("navLeaderboard"), icon: Trophy },
-    ...(isAdmin ? [{ href: "/admin", label: t("navAdmin"), icon: ShieldCheck }] : []),
+    { href: "/library", label: "Library", icon: Library },
+    { href: "/leaderboard", label: "Ranks", icon: Trophy },
+    ...(isAdmin ? [{ href: "/admin", label: "Admin", icon: ShieldCheck }] : []),
   ];
 
   return (
@@ -84,7 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Right Controls: Home/Gym + Lang + Auth */}
+          {/* Right Controls: Home/Gym + Auth */}
           <div className="flex items-center gap-1.5">
             {firebaseUser && (
               <button
@@ -97,23 +94,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {mode === "home" ? (
                   <>
                     <HomeIcon className="w-3.5 h-3.5 text-lime-400" />
-                    <span>{t("homeMode")}</span>
+                    <span>Home</span>
                   </>
                 ) : (
                   <>
                     <Building2 className="w-3.5 h-3.5 text-[#FF4D2D]" />
-                    <span>{t("gymMode")}</span>
+                    <span>Gym</span>
                   </>
                 )}
               </button>
             )}
-
-            <button
-              onClick={() => setLang(lang === "en" ? "bn" : "en")}
-              className="px-2.5 py-1 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 transition"
-            >
-              {lang === "en" ? "বাংলা" : "EN"}
-            </button>
 
             {authLoading ? (
               <div className="w-8 h-8 rounded-full bg-zinc-800 animate-pulse" />
@@ -121,7 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 onClick={logout}
                 className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-300 transition"
-                title={t("signOut")}
+                title="Sign Out"
               >
                 {firebaseUser.photoURL ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -144,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FF4D2D] hover:bg-[#ff6245] disabled:opacity-50 text-white text-xs font-bold transition"
               >
                 <LogIn className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{t("signInGoogle")}</span>
+                <span className="hidden sm:inline">Continue with Google</span>
                 <span className="sm:hidden">Sign In</span>
               </button>
             )}

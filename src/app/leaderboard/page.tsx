@@ -18,7 +18,7 @@ interface LeaderboardEntry {
 }
 
 export default function LeaderboardPage() {
-  const { firebaseUser, profile, lang, updateProfile } = useApp();
+  const { firebaseUser, profile, updateProfile } = useApp();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -36,7 +36,18 @@ export default function LeaderboardPage() {
   }
 
   useEffect(() => {
-    fetchBoard();
+    let active = true;
+    fetch("/api/leaderboard")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d) setEntries(d.leaderboard || []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const showOnLeaderboard = profile?.showOnLeaderboard !== false;
@@ -53,12 +64,10 @@ export default function LeaderboardPage() {
         <div>
           <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
             <Trophy className="w-6 h-6 text-amber-400" />
-            {lang === "en" ? "8Shift Leaderboard" : "8Shift লিডারবোর্ড"}
+            8Shift Leaderboard
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            {lang === "en"
-              ? "Ranked by overall 8-week transformation progress (max 1,000 pts)."
-              : "৮-সপ্তাহের সামগ্রিক প্রগ্রেস স্কোর অনুযায়ী র‍্যাংকিং (সর্বোচ্চ ১,০০০ পয়েন্ট)।"}
+            Ranked by overall 8-week transformation progress (max 1,000 pts).
           </p>
         </div>
 
@@ -70,12 +79,12 @@ export default function LeaderboardPage() {
             {showOnLeaderboard ? (
               <>
                 <Eye className="w-3.5 h-3.5 text-lime-400" />
-                <span>{lang === "en" ? "Visible on Board" : "বোর্ডে দৃশ্যমান"}</span>
+                <span>Visible on Board</span>
               </>
             ) : (
               <>
                 <EyeOff className="w-3.5 h-3.5 text-zinc-400" />
-                <span>{lang === "en" ? "Hidden" : "লুকানো"}</span>
+                <span>Hidden</span>
               </>
             )}
           </button>
@@ -86,12 +95,9 @@ export default function LeaderboardPage() {
       <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-3.5 text-xs text-zinc-300 flex items-start gap-2.5">
         <Info className="w-4 h-4 text-[#FF4D2D] shrink-0 mt-0.5" />
         <div>
-          <span className="font-bold text-white">
-            {lang === "en" ? "How Score Works: " : "স্কোরের হিসাব: "}
-          </span>
-          {lang === "en"
-            ? "50% Workouts Completed (up to 500 pts for 32/32) + 25% Sets & Warm-Up/Cool-Down Consistency (up to 250 pts) + 25% Week 1→8 Retest Improvement (up to 250 pts)."
-            : "৫০% সম্পন্ন ওয়ার্কআউট (৫০০ পয়েন্ট) + ২৫% সেট ও ওয়ার্ম-আপ/কুল-ডাউন (২৫০ পয়েন্ট) + ২৫% Week 1→8 রিটেস্ট উন্নতি (২৫০ পয়েন্ট)।"}
+          <span className="font-bold text-white">How Score Works: </span>
+          50% Workouts Completed (up to 500 pts for 32/32) + 25% Sets &amp; Warm-Up/Cool-Down
+          Consistency (up to 250 pts) + 25% Week 1→8 Retest Improvement (up to 250 pts).
         </div>
       </div>
 
@@ -106,9 +112,7 @@ export default function LeaderboardPage() {
         </div>
       ) : entries.length === 0 ? (
         <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center text-xs text-zinc-400">
-          {lang === "en"
-            ? "No athletes on the leaderboard yet. Complete your first workout to claim #1!"
-            : "এখনও কেউ লিডারবোর্ডে নেই। আপনার প্রথম ওয়ার্কআউট সম্পন্ন করে #1 হোন!"}
+          No athletes on the leaderboard yet. Complete your first workout to claim #1!
         </div>
       ) : (
         <div className="space-y-2.5">

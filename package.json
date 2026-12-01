@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "upload:cloudinary": "tsx scripts/upload-cloudinary.ts",
-    "seed:program": "tsx scripts/seed-program.ts"
+    "seed:program": "tsx scripts/seed-program.ts",
+    "enrich:assets": "tsx scripts/enrich-assets.ts",
+    "enrich:vision": "tsx scripts/enrich-assets.ts --vision",
+    "extract:sheets": "tsx scripts/enrich-assets.ts --sheets-only"
   },
   "dependencies": {
     "cloudinary": "^2.11.0",

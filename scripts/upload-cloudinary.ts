@@ -3,13 +3,15 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { v2 as cloudinary } from "cloudinary";
 import { connectDB } from "../src/lib/mongodb";
-import { ExerciseAsset } from "../src/models/ExerciseAsset";
+import { ExerciseAsset, AssetFormat } from "../src/models/ExerciseAsset";
+import { enrichAssetDeterministically } from "../src/lib/asset-taxonomy";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env.local") });
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
 const MEDIA_ROOT = path.resolve(process.cwd(), "../Organized by Body Part");
 const MANIFEST_PATH = path.resolve(process.cwd(), "scripts/cloudinary-manifest.json");
+const SUPPORTED_EXTS = new Set([".gif", ".mp4", ".jpg", ".jpeg", ".png"]);
 
 interface ManifestEntry {
   localPath: string;
@@ -17,7 +19,7 @@ interface ManifestEntry {
   name: string;
   bodyPart: string;
   resourceType: "image" | "video";
-  format: "gif" | "mp4";
+  format: AssetFormat;
   publicId: string;
   url: string;
   bytes: number;
@@ -32,8 +34,8 @@ function walkMedia(dir: string): { fullPath: string; bodyPart: string; filename:
     if (!fs.statSync(subDir).isDirectory()) continue;
     for (const filename of fs.readdirSync(subDir)) {
       if (filename.startsWith(".")) continue;
-      const lower = filename.toLowerCase();
-      if (lower.endsWith(".gif") || lower.endsWith(".mp4")) {
+      const ext = path.extname(filename).toLowerCase();
+      if (SUPPORTED_EXTS.has(ext)) {
         results.push({
           fullPath: path.join(subDir, filename),
           bodyPart,
@@ -45,18 +47,20 @@ function walkMedia(dir: string): { fullPath: string; bodyPart: string; filename:
   return results;
 }
 
-function cleanExerciseName(filename: string): string {
-  return filename
-    .replace(/\.(gif|mp4)$/i, "")
-    .replace(/\(\d+\)$/, "")
-    .replace(/\s+/g, " ")
-    .trim();
+function detectFormat(filename: string): AssetFormat {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".gif")) return "gif";
+  if (lower.endsWith(".mp4")) return "mp4";
+  if (lower.endsWith(".png")) return "png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "jpg";
+  return "other";
 }
 
 async function main() {
   const args = process.argv.slice(2);
   const gifsOnly = args.includes("--gifs-only");
   const mp4sOnly = args.includes("--mp4s-only");
+  const imagesOnly = args.includes("--images-only");
   const concurrency = 4;
 
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
@@ -88,6 +92,8 @@ async function main() {
     files = files.filter((f) => f.filename.toLowerCase().endsWith(".gif"));
   } else if (mp4sOnly) {
     files = files.filter((f) => f.filename.toLowerCase().endsWith(".mp4"));
+  } else if (imagesOnly) {
+    files = files.filter((f) => /\.(gif|jpe?g|png)$/i.test(f.filename));
   }
 
   console.log(`Found ${files.length} media files. Already in manifest: ${Object.keys(manifest).length}`);
@@ -103,15 +109,15 @@ async function main() {
       const item = queue.shift();
       if (!item) break;
       const key = `${item.bodyPart}/${item.filename}`;
-      const isGif = item.filename.toLowerCase().endsWith(".gif");
-      const resourceType = isGif ? "image" : "video";
-      const format = isGif ? "gif" : "mp4";
+      const format = detectFormat(item.filename);
+      const resourceType = format === "mp4" ? "video" : "image";
       const slug = item.filename
-        .replace(/\.(gif|mp4)$/i, "")
+        .replace(/\.(gif|mp4|jpe?g|png)$/i, "")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
       const publicId = `transform8/${item.bodyPart.toLowerCase()}/${slug}-${format}`;
+      const enriched = enrichAssetDeterministically(item.filename, item.bodyPart);
 
       try {
         const res = await cloudinary.uploader.upload(item.fullPath, {
@@ -124,7 +130,7 @@ async function main() {
         const entry: ManifestEntry = {
           localPath: key,
           filename: item.filename,
-          name: cleanExerciseName(item.filename),
+          name: enriched.cleanName,
           bodyPart: item.bodyPart,
           resourceType,
           format,
@@ -138,16 +144,29 @@ async function main() {
           { publicId: entry.publicId },
           {
             $set: {
-              name: entry.name,
+              name: enriched.cleanName,
               filename: entry.filename,
+              aliases: enriched.aliases,
               bodyPart: entry.bodyPart,
+              primaryMuscle: enriched.primaryMuscle,
+              secondaryMuscles: enriched.secondaryMuscles,
+              movementPattern: enriched.movementPattern,
+              equipment: enriched.equipment,
+              difficulty: enriched.difficulty,
+              environment: enriched.environment,
+              metricType: enriched.metricType,
+              isUnilateral: enriched.isUnilateral,
+              jointStress: enriched.jointStress,
+              formCues: enriched.formCues,
               resourceType: entry.resourceType,
               format: entry.format,
               url: entry.url,
               publicId: entry.publicId,
               bytes: entry.bytes,
               source: "cloudinary",
-              tags: [entry.bodyPart.toLowerCase(), entry.format],
+              tags: enriched.tags,
+              aiTagged: false,
+              needsReview: enriched.needsReview,
             },
           },
           { upsert: true, new: true }

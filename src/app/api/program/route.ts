@@ -10,7 +10,16 @@ export async function GET() {
       await connectDB();
       const tpl = await ProgramTemplate.findOne({ key: "transform8" }).lean();
       if (tpl && tpl.days?.length) {
-        days = tpl.days;
+        days = tpl.days.map((d) => {
+          const raw = d as unknown as Record<string, unknown>;
+          return {
+            dayId: d.dayId,
+            code: d.code,
+            title: (d.title || raw.titleEn || `Day ${d.dayId}`) as string,
+            muscleFocus: (d.muscleFocus || raw.muscleFocusEn || "") as string,
+            exercises: d.exercises || [],
+          };
+        });
       }
     }
 
@@ -18,10 +27,8 @@ export async function GET() {
       days = WORKOUT_DAYS.map((d) => ({
         dayId: d.id,
         code: d.code,
-        titleEn: d.title.en,
-        titleBn: d.title.bn,
-        muscleFocusEn: d.muscleFocus.en,
-        muscleFocusBn: d.muscleFocus.bn,
+        title: d.title,
+        muscleFocus: d.muscleFocus,
         exercises: d.exercises.map((ex) => ({
           exerciseId: ex.id,
           order: ex.order,

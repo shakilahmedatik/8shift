@@ -25,7 +25,7 @@ interface AssetItem {
   _id: string;
   name: string;
   bodyPart: string;
-  format: "gif" | "mp4";
+  format: "gif" | "mp4" | "jpg" | "png";
   url: string;
   source: string;
 }
@@ -73,13 +73,17 @@ function AdminInner() {
   const [newAsset, setNewAsset] = useState({
     name: "",
     bodyPart: "Chest",
-    format: "mp4" as "gif" | "mp4",
+    format: "mp4" as "gif" | "mp4" | "jpg" | "png",
     url: "",
   });
   const [adding, setAdding] = useState(false);
 
   // Program editor state
-  const [draftDays, setDraftDays] = useState<ProgramDayDTO[]>([]);
+  const [editedDays, setEditedDays] = useState<ProgramDayDTO[] | null>(null);
+  const draftDays = editedDays ?? programDays;
+  const updateDraftDays = (updater: (prev: ProgramDayDTO[]) => ProgramDayDTO[]) => {
+    setEditedDays((prev) => updater(prev ?? JSON.parse(JSON.stringify(programDays))));
+  };
   const [savingProgram, setSavingProgram] = useState(false);
   const [pickerTarget, setPickerTarget] = useState<{
     dayIdx: number;
@@ -88,10 +92,6 @@ function AdminInner() {
   } | null>(null);
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerResults, setPickerResults] = useState<AssetItem[]>([]);
-
-  useEffect(() => {
-    setDraftDays(JSON.parse(JSON.stringify(programDays)));
-  }, [programDays]);
 
   async function loadOverview() {
     const res = await authFetch("/api/admin/overview");
@@ -128,18 +128,50 @@ function AdminInner() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    loadOverview();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
+    let active = true;
+    authFetch("/api/admin/overview")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d) setStats(d.stats || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, authFetch]);
 
   useEffect(() => {
-    if (isAdmin && tab === "users") loadUsers();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin, tab, userSearch]);
+    if (!isAdmin || tab !== "users") return;
+    let active = true;
+    const params = new URLSearchParams();
+    if (userSearch.trim()) params.set("q", userSearch.trim());
+    authFetch(`/api/admin/users?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d) setUsers(d.users || []);
+      })
+      .finally(() => {
+        if (active) setUsersLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, tab, userSearch, authFetch]);
 
   useEffect(() => {
-    if (isAdmin && tab === "assets") loadAssets();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!isAdmin || tab !== "assets") return;
+    let active = true;
+    const params = new URLSearchParams({ limit: "36" });
+    if (assetSearch.trim()) params.set("q", assetSearch.trim());
+    fetch(`/api/assets?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (active && d) setAssets(d.assets || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [isAdmin, tab, assetSearch]);
 
   useEffect(() => {
@@ -219,6 +251,7 @@ function AdminInner() {
       });
       if (res.ok) {
         await refreshProgram();
+        setEditedDays(null);
       }
     } finally {
       setSavingProgram(false);
@@ -453,13 +486,15 @@ function AdminInner() {
                 onChange={(e) =>
                   setNewAsset((p) => ({
                     ...p,
-                    format: e.target.value as "gif" | "mp4",
+                    format: e.target.value as "gif" | "mp4" | "jpg" | "png",
                   }))
                 }
                 className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs font-bold"
               >
                 <option value="mp4">MP4 Video</option>
                 <option value="gif">GIF Image</option>
+                <option value="jpg">JPG Image</option>
+                <option value="png">PNG Image</option>
               </select>
               <input
                 type="url"
@@ -540,7 +575,7 @@ function AdminInner() {
               className="rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-3"
             >
               <h3 className="font-black text-sm text-[#FF4D2D]">
-                {day.code} — {day.titleEn}
+                {day.code} — {day.title}
               </h3>
 
               <div className="space-y-2.5">
@@ -558,7 +593,7 @@ function AdminInner() {
                         value={ex.homeName}
                         onChange={(e) => {
                           const val = e.target.value;
-                          setDraftDays((prev) =>
+                          updateDraftDays((prev) =>
                             prev.map((d, di) =>
                               di !== dayIdx
                                 ? d
@@ -601,7 +636,7 @@ function AdminInner() {
                         value={ex.gymName}
                         onChange={(e) => {
                           const val = e.target.value;
-                          setDraftDays((prev) =>
+                          updateDraftDays((prev) =>
                             prev.map((d, di) =>
                               di !== dayIdx
                                 ? d
@@ -666,7 +701,7 @@ function AdminInner() {
                 <button
                   key={a._id}
                   onClick={() => {
-                    setDraftDays((prev) =>
+                    updateDraftDays((prev) =>
                       prev.map((d, di) =>
                         di !== pickerTarget.dayIdx
                           ? d

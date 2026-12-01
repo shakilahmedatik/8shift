@@ -15,7 +15,6 @@ export interface IUserProfile {
   role: "user" | "admin";
   startDate: string; // YYYY-MM-DD
   defaultMode: "home" | "gym";
-  language: "en" | "bn";
   showOnLeaderboard: boolean;
   isBanned: boolean;
   scheduleOverrides: IScheduleOverride[];
@@ -49,7 +48,6 @@ const UserProfileSchema = new Schema<IUserProfile>(
       default: () => new Date().toISOString().slice(0, 10),
     },
     defaultMode: { type: String, enum: ["home", "gym"], default: "home" },
-    language: { type: String, enum: ["en", "bn"], default: "en" },
     showOnLeaderboard: { type: Boolean, default: true },
     isBanned: { type: Boolean, default: false },
     scheduleOverrides: { type: [ScheduleOverrideSchema], default: [] },

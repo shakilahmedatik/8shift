@@ -27,17 +27,20 @@ async function findBestAsset(
   if (words.length > 0) {
     const regex = new RegExp(words.join(".*"), "i");
     const byName = await ExerciseAsset.findOne({
-      name: regex,
-      format: "gif",
-    }).lean();
+      $or: [{ name: regex }, { aliases: regex }],
+      needsReview: { $ne: true },
+    })
+      .sort({ format: 1 })
+      .lean();
     if (byName) return byName;
   }
 
-  const fallback = await ExerciseAsset.findOne({
+  return ExerciseAsset.findOne({
     bodyPart,
-    format: "gif",
-  }).lean();
-  return fallback;
+    needsReview: { $ne: true },
+  })
+    .sort({ format: 1 })
+    .lean();
 }
 
 export async function seedProgramTemplate() {
@@ -75,10 +78,8 @@ export async function seedProgramTemplate() {
     days.push({
       dayId: day.id,
       code: day.code,
-      titleEn: day.title.en,
-      titleBn: day.title.bn,
-      muscleFocusEn: day.muscleFocus.en,
-      muscleFocusBn: day.muscleFocus.bn,
+      title: day.title,
+      muscleFocus: day.muscleFocus,
       exercises,
     });
   }
