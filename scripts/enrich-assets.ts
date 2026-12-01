@@ -42,6 +42,7 @@ interface ManifestEntry {
 
 interface VisionClassification {
   name: string;
+  bodyPart?: string;
   primaryMuscle: string;
   secondaryMuscles: string[];
   movementPattern: string;
@@ -325,6 +326,7 @@ async function main() {
     const ai = visionCache[f.key] || (f.duplicateOf ? visionCache[f.duplicateOf] : undefined);
 
     const name = ai?.name?.trim() || det.cleanName;
+    const bodyPart = ai?.bodyPart?.trim() || f.bodyPart;
     const primaryMuscle = ai?.primaryMuscle || det.primaryMuscle;
     const secondaryMuscles = ai?.secondaryMuscles?.length
       ? ai.secondaryMuscles
@@ -353,7 +355,7 @@ async function main() {
     records.push({
       localKey: f.key,
       filename: f.filename,
-      bodyPart: f.bodyPart,
+      bodyPart,
       format,
       resourceType,
       sha256: f.sha256,
