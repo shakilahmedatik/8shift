@@ -1,10 +1,18 @@
 import mongoose, { Schema, Model } from "mongoose";
 
+export type SetType = "warmup" | "working" | "dropset" | "amrap";
+export type MetricType = "weight_reps" | "reps" | "seconds" | "distance";
+
 export interface ISetLog {
   setNumber: number;
+  setType?: SetType;
+  metricType?: MetricType;
   weightKg: number;
   reps: number;
+  durationSec?: number;
+  distanceM?: number;
   rpe?: number;
+  rir?: number;
   completed: boolean;
 }
 
@@ -12,6 +20,7 @@ export interface IExerciseSessionLog {
   exerciseId: string;
   exerciseName: string;
   mode: "home" | "gym";
+  metricType?: MetricType;
   swappedAssetUrl?: string;
   sets: ISetLog[];
   notes?: string;
@@ -20,11 +29,15 @@ export interface IExerciseSessionLog {
 export interface IWorkoutSessionLog {
   _id?: string;
   uid: string;
+  cycleNumber: number;
+  clientSessionId?: string;
   week: number;
   phase: number;
   dayId: "A" | "B" | "C" | "D";
   mode: "home" | "gym";
   sessionDate: string; // YYYY-MM-DD
+  startedAt?: Date;
+  completedAt?: Date;
   warmupCompleted: boolean;
   cooldownCompleted: boolean;
   exercises: IExerciseSessionLog[];
@@ -39,9 +52,22 @@ export interface IWorkoutSessionLog {
 const SetLogSchema = new Schema<ISetLog>(
   {
     setNumber: { type: Number, required: true },
+    setType: {
+      type: String,
+      enum: ["warmup", "working", "dropset", "amrap"],
+      default: "working",
+    },
+    metricType: {
+      type: String,
+      enum: ["weight_reps", "reps", "seconds", "distance"],
+      default: "weight_reps",
+    },
     weightKg: { type: Number, default: 0 },
     reps: { type: Number, default: 0 },
+    durationSec: { type: Number },
+    distanceM: { type: Number },
     rpe: { type: Number },
+    rir: { type: Number },
     completed: { type: Boolean, default: false },
   },
   { _id: false }
@@ -52,6 +78,11 @@ const ExerciseSessionLogSchema = new Schema<IExerciseSessionLog>(
     exerciseId: { type: String, required: true },
     exerciseName: { type: String, required: true },
     mode: { type: String, enum: ["home", "gym"], default: "home" },
+    metricType: {
+      type: String,
+      enum: ["weight_reps", "reps", "seconds", "distance"],
+      default: "weight_reps",
+    },
     swappedAssetUrl: { type: String },
     sets: { type: [SetLogSchema], default: [] },
     notes: { type: String },
@@ -62,11 +93,15 @@ const ExerciseSessionLogSchema = new Schema<IExerciseSessionLog>(
 const WorkoutSessionLogSchema = new Schema<IWorkoutSessionLog>(
   {
     uid: { type: String, required: true, index: true },
+    cycleNumber: { type: Number, default: 1, min: 1 },
+    clientSessionId: { type: String },
     week: { type: Number, required: true, min: 1, max: 8 },
     phase: { type: Number, required: true, min: 1, max: 4 },
     dayId: { type: String, enum: ["A", "B", "C", "D"], required: true },
     mode: { type: String, enum: ["home", "gym"], default: "home" },
     sessionDate: { type: String, required: true },
+    startedAt: { type: Date },
+    completedAt: { type: Date },
     warmupCompleted: { type: Boolean, default: false },
     cooldownCompleted: { type: Boolean, default: false },
     exercises: { type: [ExerciseSessionLogSchema], default: [] },
@@ -78,7 +113,7 @@ const WorkoutSessionLogSchema = new Schema<IWorkoutSessionLog>(
   { timestamps: true }
 );
 
-WorkoutSessionLogSchema.index({ uid: 1, week: 1, dayId: 1 });
+WorkoutSessionLogSchema.index({ uid: 1, cycleNumber: 1, week: 1, dayId: 1 });
 
 export const WorkoutSessionLog: Model<IWorkoutSessionLog> =
   mongoose.models.WorkoutSessionLog ||

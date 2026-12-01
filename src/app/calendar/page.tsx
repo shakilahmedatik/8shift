@@ -8,6 +8,7 @@ import { DEFAULT_WEEKLY_PATTERN, getPhaseForWeek, ScheduleSlotType } from "@/lib
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 
 interface SessionSummary {
+  cycleNumber?: number;
   week: number;
   dayId: "A" | "B" | "C" | "D";
   completed: boolean;
@@ -48,6 +49,10 @@ export default function CalendarPage() {
 
   const startDateStr = profile?.startDate || fallbackDate;
   const mode = profile?.defaultMode || "home";
+  const currentCycle = profile?.currentCycle || 1;
+  const cycleSessions = sessions.filter(
+    (s) => (s.cycleNumber || 1) === currentCycle
+  );
   const overrides = profile?.scheduleOverrides || [];
 
   function getSlotFor(week: number, dayIndex: number): ScheduleSlotType | "Rest" {
@@ -187,7 +192,7 @@ export default function CalendarPage() {
                     const meta = SLOT_LABELS[slot];
                     const isDone =
                       meta.isWorkout &&
-                      sessions.some(
+                      cycleSessions.some(
                         (s) => s.week === week && s.dayId === slot && s.completed
                       );
                     const isSwapSelected =

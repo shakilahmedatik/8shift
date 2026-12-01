@@ -13,6 +13,7 @@ import {
 import { useApp } from "@/context/AppContext";
 import { RETEST_BENCHMARKS } from "@/lib/program-data";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
+import { kgToDisplay } from "@/lib/units";
 
 interface BenchmarkData {
   pushups60s?: number;
@@ -37,11 +38,12 @@ interface PrEntry {
   exerciseName: string;
   maxWeightKg: number;
   maxReps: number;
+  maxDurationSec?: number;
   date: string;
 }
 
 export default function ProgressPage() {
-  const { firebaseUser, authFetch, loginWithGoogle } = useApp();
+  const { firebaseUser, weightUnit, authFetch, loginWithGoogle } = useApp();
 
   const [week1, setWeek1] = useState<BenchmarkData>({});
   const [week8, setWeek8] = useState<BenchmarkData>({});
@@ -422,10 +424,22 @@ export default function ProgressPage() {
                     <div className="text-[11px] text-zinc-500">{pr.date}</div>
                   </div>
                   <div className="text-right">
-                    <div className="text-sm font-black text-lime-400">
-                      {pr.maxWeightKg} kg
-                    </div>
-                    <div className="text-[11px] text-zinc-400">{pr.maxReps} reps</div>
+                    {pr.maxWeightKg > 0 ? (
+                      <>
+                        <div className="text-sm font-black text-lime-400">
+                          {kgToDisplay(pr.maxWeightKg, weightUnit)} {weightUnit}
+                        </div>
+                        <div className="text-[11px] text-zinc-400">{pr.maxReps} reps</div>
+                      </>
+                    ) : pr.maxDurationSec && pr.maxDurationSec > 0 ? (
+                      <div className="text-sm font-black text-lime-400">
+                        {pr.maxDurationSec}s hold
+                      </div>
+                    ) : (
+                      <div className="text-sm font-black text-lime-400">
+                        {pr.maxReps} reps
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

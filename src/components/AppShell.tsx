@@ -14,6 +14,8 @@ import {
   LogOut,
   Home as HomeIcon,
   Building2,
+  WifiOff,
+  RefreshCw,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
@@ -24,6 +26,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     authLoading,
     isFirebaseConfigured,
     profile,
+    weightUnit,
+    setWeightUnit,
+    isOnline,
+    pendingSyncCount,
+    syncOfflineSessions,
     loginWithGoogle,
     logout,
     updateProfile,
@@ -81,8 +88,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          {/* Right Controls: Home/Gym + Auth */}
+          {/* Right Controls: Offline/Sync + Unit + Home/Gym + Auth */}
           <div className="flex items-center gap-1.5">
+            {!isOnline && (
+              <span
+                className="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                title="Offline mode — drafts & completed workouts save locally"
+              >
+                <WifiOff className="w-3 h-3" />
+                <span className="hidden sm:inline">Offline</span>
+              </span>
+            )}
+
+            {firebaseUser && pendingSyncCount > 0 && isOnline && (
+              <button
+                onClick={() => void syncOfflineSessions()}
+                className="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30"
+                title="Sync offline workouts to cloud"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Sync {pendingSyncCount}</span>
+              </button>
+            )}
+
+            <button
+              onClick={() => setWeightUnit(weightUnit === "kg" ? "lbs" : "kg")}
+              className="px-2 py-1 rounded-full text-xs font-bold border border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 transition uppercase"
+              title="Switch weight units (kg / lbs)"
+            >
+              {weightUnit}
+            </button>
+
             {firebaseUser && (
               <button
                 onClick={() =>
@@ -94,12 +130,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {mode === "home" ? (
                   <>
                     <HomeIcon className="w-3.5 h-3.5 text-lime-400" />
-                    <span>Home</span>
+                    <span className="hidden sm:inline">Home</span>
                   </>
                 ) : (
                   <>
                     <Building2 className="w-3.5 h-3.5 text-[#FF4D2D]" />
-                    <span>Gym</span>
+                    <span className="hidden sm:inline">Gym</span>
                   </>
                 )}
               </button>

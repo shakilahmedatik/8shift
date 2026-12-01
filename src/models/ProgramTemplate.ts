@@ -8,9 +8,11 @@ export interface IProgramExerciseMapping {
   homeName: string;
   homeAssetId?: string;
   homeAssetUrl?: string;
+  homeMetricType?: "weight_reps" | "reps" | "seconds" | "distance";
   gymName: string;
   gymAssetId?: string;
   gymAssetUrl?: string;
+  gymMetricType?: "weight_reps" | "reps" | "seconds" | "distance";
 }
 
 export interface IProgramDay {
@@ -37,9 +39,11 @@ const ProgramExerciseMappingSchema = new Schema<IProgramExerciseMapping>(
     homeName: { type: String, required: true },
     homeAssetId: { type: String },
     homeAssetUrl: { type: String },
+    homeMetricType: { type: String, enum: ["weight_reps", "reps", "seconds", "distance"] },
     gymName: { type: String, required: true },
     gymAssetId: { type: String },
     gymAssetUrl: { type: String },
+    gymMetricType: { type: String, enum: ["weight_reps", "reps", "seconds", "distance"] },
   },
   { _id: false }
 );

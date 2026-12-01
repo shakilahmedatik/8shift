@@ -69,9 +69,11 @@ export async function seedProgramTemplate() {
         homeName: ex.home.name,
         homeAssetId: homeAsset?._id?.toString(),
         homeAssetUrl: homeAsset?.url,
+        homeMetricType: ex.home.metricType || "weight_reps",
         gymName: ex.gym.name,
         gymAssetId: gymAsset?._id?.toString(),
         gymAssetUrl: gymAsset?.url,
+        gymMetricType: ex.gym.metricType || "weight_reps",
       });
     }
 

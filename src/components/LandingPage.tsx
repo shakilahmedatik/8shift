@@ -13,6 +13,7 @@ import {
   TrendingUp,
   CheckCircle2,
   Home as HomeIcon,
+  Play,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PHASES } from "@/lib/program-data";
@@ -70,21 +71,29 @@ export function LandingPage() {
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              href="/workout/A?week=1&mode=home"
+              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#FF4D2D] hover:bg-[#ff6245] text-white font-black text-sm shadow-xl shadow-[#FF4D2D]/25 transition"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Try Day A Free (No Sign-In)
+            </Link>
+
             <button
               onClick={loginWithGoogle}
               disabled={!isFirebaseConfigured}
-              className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-[#FF4D2D] hover:bg-[#ff6245] disabled:opacity-50 text-white font-black text-sm shadow-xl shadow-[#FF4D2D]/25 transition"
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 disabled:opacity-50 text-white font-bold text-sm transition"
             >
-              <LogIn className="w-4 h-4" />
-              Start Free with Google
+              <LogIn className="w-4 h-4 text-[#FF4D2D]" />
+              Sign In to Sync Cloud
             </button>
 
             <Link
               href="/leaderboard"
-              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 text-sm font-bold transition"
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-zinc-800 bg-zinc-950/70 hover:border-zinc-600 text-sm font-bold text-zinc-300 transition"
             >
               <Trophy className="w-4 h-4 text-amber-400" />
-              View Leaderboard
+              Leaderboard
             </Link>
 
             <Link

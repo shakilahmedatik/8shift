@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { AppProvider } from "@/context/AppContext";
 import { AppShell } from "@/components/AppShell";
+import { PwaManager } from "@/components/PwaManager";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -18,7 +19,15 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "8Shift — 8-Week Body Transformation",
   description:
-    "Mobile-first 8-week workout tracker, guided session player, and exercise GIF/MP4 library.",
+    "Offline-ready workout tracker, guided session player, and 1,500+ exercise GIF/MP4 library.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "8Shift",
+  },
+  icons: {
+    apple: "/icons/icon-192.png",
+  },
 };
 
 export const viewport: Viewport = {
@@ -39,6 +48,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
       <body className="min-h-full bg-[#0A0A0C] text-zinc-100">
+        <PwaManager />
         <AppProvider>
           <Suspense fallback={<div className="min-h-screen bg-[#0A0A0C]" />}>
             <AppShell>{children}</AppShell>

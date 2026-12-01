@@ -3,6 +3,19 @@ import { connectDB } from "@/lib/mongodb";
 import { ProgramTemplate } from "@/models/ProgramTemplate";
 import { WORKOUT_DAYS, PHASES, WARMUP_ITEMS, COOLDOWN_ITEMS } from "@/lib/program-data";
 
+const DEFAULT_METRICS = new Map<
+  string,
+  { home: "weight_reps" | "reps" | "seconds" | "distance"; gym: "weight_reps" | "reps" | "seconds" | "distance" }
+>();
+for (const d of WORKOUT_DAYS) {
+  for (const ex of d.exercises) {
+    DEFAULT_METRICS.set(ex.id, {
+      home: ex.home.metricType || "weight_reps",
+      gym: ex.gym.metricType || "weight_reps",
+    });
+  }
+}
+
 export async function GET() {
   try {
     let days = null;
@@ -17,7 +30,14 @@ export async function GET() {
             code: d.code,
             title: (d.title || raw.titleEn || `Day ${d.dayId}`) as string,
             muscleFocus: (d.muscleFocus || raw.muscleFocusEn || "") as string,
-            exercises: d.exercises || [],
+            exercises: (d.exercises || []).map((ex) => {
+              const fallback = DEFAULT_METRICS.get(ex.exerciseId);
+              return {
+                ...ex,
+                homeMetricType: ex.homeMetricType || fallback?.home || "weight_reps",
+                gymMetricType: ex.gymMetricType || fallback?.gym || "weight_reps",
+              };
+            }),
           };
         });
       }
@@ -35,7 +55,9 @@ export async function GET() {
           bodyPart: ex.bodyPart,
           isFinisher: Boolean(ex.isFinisher),
           homeName: ex.home.name,
+          homeMetricType: ex.home.metricType || "weight_reps",
           gymName: ex.gym.name,
+          gymMetricType: ex.gym.metricType || "weight_reps",
         })),
       }));
     }

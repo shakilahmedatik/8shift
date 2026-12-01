@@ -22,11 +22,13 @@ export interface ExerciseDefinition {
   home: {
     name: string;
     suggestedAssetFilename?: string;
+    metricType?: "weight_reps" | "reps" | "seconds" | "distance";
     notes?: string;
   };
   gym: {
     name: string;
     suggestedAssetFilename?: string;
+    metricType?: "weight_reps" | "reps" | "seconds" | "distance";
     notes?: string;
   };
 }
@@ -45,7 +47,8 @@ export interface WarmupCoolDownItem {
   order: number;
   name: string;
   durationOrReps: string;
-  seconds?: number;
+  seconds: number;
+  cue: string;
 }
 
 export interface RetestBenchmarkDef {
@@ -126,24 +129,31 @@ export const WARMUP_ITEMS: WarmupCoolDownItem[] = [
     name: "Arm Circles",
     durationOrReps: "20 sec each direction",
     seconds: 40,
+    cue: "Keep ribs tucked; draw wide controlled circles forward for 20s, then backward for 20s.",
   },
   {
     id: "warmup-2",
     order: 2,
     name: "Bodyweight Squat",
     durationOrReps: "10 reps, slow",
+    seconds: 35,
+    cue: "Lower for 2 seconds, pause 1 second at the bottom to open hips and ankles.",
   },
   {
     id: "warmup-3",
     order: 3,
     name: "Walking Knee Hug",
     durationOrReps: "10 steps each leg",
+    seconds: 40,
+    cue: "Pull knee smoothly toward chest while standing tall on your grounded leg.",
   },
   {
     id: "warmup-4",
     order: 4,
     name: "Inchworm to Push-Up",
     durationOrReps: "5 reps",
+    seconds: 45,
+    cue: "Hinge at hips, walk hands out to high plank, perform 1 clean push-up, and walk back.",
   },
   {
     id: "warmup-5",
@@ -151,6 +161,7 @@ export const WARMUP_ITEMS: WarmupCoolDownItem[] = [
     name: "Jumping Jacks",
     durationOrReps: "30 sec",
     seconds: 30,
+    cue: "Light on the balls of your feet; raise heart rate and get warm before Set 1.",
   },
 ];
 
@@ -161,6 +172,7 @@ export const COOLDOWN_ITEMS: WarmupCoolDownItem[] = [
     name: "Standing Quad Stretch",
     durationOrReps: "30 sec each side",
     seconds: 60,
+    cue: "Keep knees side-by-side and gently tuck your pelvis to lengthen the front thigh.",
   },
   {
     id: "cooldown-2",
@@ -168,6 +180,7 @@ export const COOLDOWN_ITEMS: WarmupCoolDownItem[] = [
     name: "Seated Hamstring Reach",
     durationOrReps: "30 sec each side",
     seconds: 60,
+    cue: "Hinge forward from the hips with a long spine rather than rounding the lower back.",
   },
   {
     id: "cooldown-3",
@@ -175,6 +188,7 @@ export const COOLDOWN_ITEMS: WarmupCoolDownItem[] = [
     name: "Chest Doorway Stretch",
     durationOrReps: "30 sec each side",
     seconds: 60,
+    cue: "Forearm against doorway or rack at 90°, gently lean forward until chest opens.",
   },
   {
     id: "cooldown-4",
@@ -182,6 +196,7 @@ export const COOLDOWN_ITEMS: WarmupCoolDownItem[] = [
     name: "Cross-Body Shoulder Stretch",
     durationOrReps: "30 sec each side",
     seconds: 60,
+    cue: "Pull arm gently across chest below chin height while keeping shoulder blade down.",
   },
   {
     id: "cooldown-5",
@@ -189,6 +204,7 @@ export const COOLDOWN_ITEMS: WarmupCoolDownItem[] = [
     name: "Child's Pose",
     durationOrReps: "45 sec, breathe slowly",
     seconds: 45,
+    cue: "Sink hips toward heels, reach fingertips long, and take 5–6 slow nasal breaths.",
   },
 ];
 
@@ -207,6 +223,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Push-Up",
           suggestedAssetFilename: "Deficit Push Ups.gif",
+          metricType: "reps",
         },
         gym: {
           name: "Barbell or Dumbbell Bench Press",
@@ -233,6 +250,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Incline Push-Up",
           suggestedAssetFilename: "Incline Push Up.gif",
+          metricType: "reps",
         },
         gym: {
           name: "Incline Dumbbell Press",
@@ -273,10 +291,12 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Plank Shoulder Tap",
           suggestedAssetFilename: "Plank With Hip Dip.gif",
+          metricType: "seconds",
         },
         gym: {
           name: "Cable Plank Press-Out",
           suggestedAssetFilename: "Plank Front To Back.gif",
+          metricType: "seconds",
         },
       },
     ],
@@ -295,6 +315,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Bodyweight Squat",
           suggestedAssetFilename: "Squat 3.gif",
+          metricType: "reps",
         },
         gym: {
           name: "Barbell Back Squat",
@@ -361,10 +382,12 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Wall Sit",
           suggestedAssetFilename: "Sumo Squat Weight Body.gif",
+          metricType: "seconds",
         },
         gym: {
           name: "Leg Press Hold",
           suggestedAssetFilename: "Leg Press.gif",
+          metricType: "seconds",
         },
       },
     ],
@@ -396,6 +419,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Inverted Row (table/bar)",
           suggestedAssetFilename: "Inverted Row.gif",
+          metricType: "reps",
         },
         gym: {
           name: "Lat Pulldown",
@@ -409,6 +433,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Superman Hold",
           suggestedAssetFilename: "Superman.gif",
+          metricType: "seconds",
         },
         gym: {
           name: "Back Extension",
@@ -449,10 +474,12 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Farmer's Carry",
           suggestedAssetFilename: "Benefits Of Farmers Walks.gif",
+          metricType: "distance",
         },
         gym: {
           name: "Farmer's Carry (heavy DB)",
           suggestedAssetFilename: "Benefits Of Farmers Walks.gif",
+          metricType: "distance",
         },
       },
     ],
@@ -471,6 +498,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Burpee",
           suggestedAssetFilename: "Jump Squat.gif",
+          metricType: "reps",
         },
         gym: {
           name: "Burpee Box Step-Up",
@@ -497,10 +525,12 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Mountain Climbers",
           suggestedAssetFilename: "Mountain Climber.gif",
+          metricType: "reps",
         },
         gym: {
           name: "Mountain Climbers (sliders)",
           suggestedAssetFilename: "Mountain Climber.gif",
+          metricType: "reps",
         },
       },
       {
@@ -537,10 +567,12 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         home: {
           name: "Plank Hold",
           suggestedAssetFilename: "Plank.gif",
+          metricType: "seconds",
         },
         gym: {
           name: "Weighted Plank Hold",
           suggestedAssetFilename: "Plank.gif",
+          metricType: "seconds",
         },
       },
     ],

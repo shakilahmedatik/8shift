@@ -22,6 +22,12 @@ export async function PATCH(req: NextRequest) {
     if (body.defaultMode === "home" || body.defaultMode === "gym") {
       allowed.defaultMode = body.defaultMode;
     }
+    if (body.weightUnit === "kg" || body.weightUnit === "lbs") {
+      allowed.weightUnit = body.weightUnit;
+    }
+    if (typeof body.currentCycle === "number" && body.currentCycle >= 1) {
+      allowed.currentCycle = Math.floor(body.currentCycle);
+    }
     if (typeof body.showOnLeaderboard === "boolean") {
       allowed.showOnLeaderboard = body.showOnLeaderboard;
     }

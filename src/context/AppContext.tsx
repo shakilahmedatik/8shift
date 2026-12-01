@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useState,
   useCallback,
+  useSyncExternalStore,
 } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import {
@@ -21,6 +22,16 @@ import {
   PhaseConfig,
   WarmupCoolDownItem,
 } from "@/lib/program-data";
+import {
+  clearGuestSessions,
+  getGuestSessions,
+  getSyncQueue,
+  loadLocalWeightUnit,
+  MetricType,
+  removeQueuedSession,
+  saveLocalWeightUnit,
+} from "@/lib/offline-store";
+import type { WeightUnit } from "@/lib/units";
 
 export interface ScheduleOverride {
   week: number;
@@ -38,6 +49,8 @@ export interface UserProfileData {
   isAdmin?: boolean;
   startDate: string;
   defaultMode: "home" | "gym";
+  weightUnit: WeightUnit;
+  currentCycle: number;
   showOnLeaderboard?: boolean;
   isBanned?: boolean;
   scheduleOverrides: ScheduleOverride[];
@@ -51,9 +64,11 @@ export interface ProgramExerciseDTO {
   homeName: string;
   homeAssetId?: string;
   homeAssetUrl?: string;
+  homeMetricType?: MetricType;
   gymName: string;
   gymAssetId?: string;
   gymAssetUrl?: string;
+  gymMetricType?: MetricType;
 }
 
 export interface ProgramDayDTO {
@@ -69,6 +84,12 @@ interface AppContextValue {
   authLoading: boolean;
   isFirebaseConfigured: boolean;
   profile: UserProfileData | null;
+  weightUnit: WeightUnit;
+  setWeightUnit: (unit: WeightUnit) => Promise<void>;
+  isOnline: boolean;
+  pendingSyncCount: number;
+  refreshPendingSync: () => void;
+  syncOfflineSessions: () => Promise<number>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   authFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -82,13 +103,34 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+function subscribeOnline(cb: () => void) {
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => {
+    window.removeEventListener("online", cb);
+    window.removeEventListener("offline", cb);
+  };
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(() =>
     Boolean(isFirebaseConfigured && auth)
   );
   const [profile, setProfile] = useState<UserProfileData | null>(null);
+  const [localUnit, setLocalUnit] = useState<WeightUnit>(() => loadLocalWeightUnit());
   const [programDays, setProgramDays] = useState<ProgramDayDTO[]>([]);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+
+  const isOnline = useSyncExternalStore(
+    subscribeOnline,
+    () => (typeof navigator !== "undefined" ? navigator.onLine : true),
+    () => true
+  );
+
+  const refreshPendingSync = useCallback(() => {
+    setPendingSyncCount(getSyncQueue().length + getGuestSessions().length);
+  }, []);
 
   const refreshProgram = useCallback(async () => {
     try {
@@ -132,6 +174,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser]
   );
 
+  const syncOfflineSessions = useCallback(async () => {
+    if (!firebaseUser || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      refreshPendingSync();
+      return 0;
+    }
+
+    const queued = getSyncQueue();
+    const guest = getGuestSessions();
+    const all = [...guest, ...queued];
+    if (all.length === 0) {
+      refreshPendingSync();
+      return 0;
+    }
+
+    let synced = 0;
+    for (const payload of all) {
+      try {
+        const res = await authFetch("/api/sessions", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          removeQueuedSession(payload.clientSessionId);
+          synced++;
+        }
+      } catch {
+        // leave in queue for next retry
+      }
+    }
+
+    if (guest.length > 0 && synced >= guest.length) {
+      clearGuestSessions();
+    }
+    refreshPendingSync();
+    return synced;
+  }, [firebaseUser, authFetch, refreshPendingSync]);
+
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       return;
@@ -148,6 +227,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (res.ok) {
             const data = await res.json();
             setProfile(data.user);
+            if (data.user?.weightUnit === "kg" || data.user?.weightUnit === "lbs") {
+              setLocalUnit(data.user.weightUnit);
+              saveLocalWeightUnit(data.user.weightUnit);
+            }
           }
         } catch (err) {
           console.error("Failed to load profile:", err);
@@ -160,6 +243,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    if (!firebaseUser || !isOnline) return;
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) void syncOfflineSessions();
+    });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser, isOnline, syncOfflineSessions]);
 
   const updateProfile = useCallback(
     async (patch: Partial<UserProfileData>) => {
@@ -174,6 +268,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [firebaseUser, authFetch]
+  );
+
+  const weightUnit: WeightUnit = profile?.weightUnit || localUnit;
+
+  const setWeightUnit = useCallback(
+    async (unit: WeightUnit) => {
+      setLocalUnit(unit);
+      saveLocalWeightUnit(unit);
+      if (firebaseUser) {
+        await updateProfile({ weightUnit: unit });
+      }
+    },
+    [firebaseUser, updateProfile]
   );
 
   const loginWithGoogle = useCallback(async () => {
@@ -192,6 +299,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authLoading,
         isFirebaseConfigured,
         profile,
+        weightUnit,
+        setWeightUnit,
+        isOnline,
+        pendingSyncCount,
+        refreshPendingSync,
+        syncOfflineSessions,
         loginWithGoogle,
         logout,
         authFetch,

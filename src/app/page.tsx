@@ -21,6 +21,7 @@ import { getPhaseForWeek } from "@/lib/program-data";
 import { LandingPage } from "@/components/LandingPage";
 
 interface SessionSummary {
+  cycleNumber?: number;
   week: number;
   dayId: "A" | "B" | "C" | "D";
   completed: boolean;
@@ -76,19 +77,23 @@ export default function DashboardPage() {
 
   const phase = getPhaseForWeek(currentWeek);
   const mode = profile?.defaultMode || "home";
+  const currentCycle = profile?.currentCycle || 1;
 
-  const completedCount = sessions.filter((s) => s.completed).length;
+  const cycleSessions = sessions.filter(
+    (s) => (s.cycleNumber || 1) === currentCycle
+  );
+  const completedCount = cycleSessions.filter((s) => s.completed).length;
   const totalWorkouts = 32; // 8 weeks * 4 days
 
   const nextDayId = useMemo<"A" | "B" | "C" | "D">(() => {
     const order: ("A" | "B" | "C" | "D")[] = ["A", "B", "C", "D"];
     const doneThisWeek = new Set(
-      sessions
+      cycleSessions
         .filter((s) => s.week === currentWeek && s.completed)
         .map((s) => s.dayId)
     );
     return order.find((d) => !doneThisWeek.has(d)) || "A";
-  }, [sessions, currentWeek]);
+  }, [cycleSessions, currentWeek]);
 
   const nextDay = programDays.find((d) => d.dayId === nextDayId);
 
@@ -113,7 +118,7 @@ export default function DashboardPage() {
           <div>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-lime-400/15 text-lime-300 border border-lime-400/30">
               <Sparkles className="w-3 h-3" />
-              Week {currentWeek} / 8 · {phase.code} · {phase.name}
+              {currentCycle > 1 ? `Cycle ${currentCycle} · ` : ""}Week {currentWeek} / 8 · {phase.code} · {phase.name}
             </span>
             <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">
               8Shift{" "}
@@ -164,11 +169,25 @@ export default function DashboardPage() {
         </p>
 
         {currentWeek === 8 && (
-          <div className="mt-3 rounded-xl bg-lime-400/10 border border-lime-400/30 px-3 py-2 text-xs font-semibold text-lime-300">
-            WEEK 8 TAPER: Half Volume + Retest —{" "}
-            <Link href="/progress" className="underline">
-              Open Retest Form
-            </Link>
+          <div className="mt-3 rounded-xl bg-lime-400/10 border border-lime-400/30 px-3 py-2 text-xs font-semibold text-lime-300 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              WEEK 8 TAPER: Half Volume + Retest —{" "}
+              <Link href="/progress" className="underline">
+                Open Retest Form
+              </Link>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                updateProfile({
+                  currentCycle: currentCycle + 1,
+                  startDate: new Date().toISOString().slice(0, 10),
+                })
+              }
+              className="px-3 py-1 rounded-lg bg-lime-400 text-zinc-950 font-black text-[11px]"
+            >
+              Start Cycle {currentCycle + 1}
+            </button>
           </div>
         )}
       </section>
@@ -257,7 +276,7 @@ export default function DashboardPage() {
 
         <div className="grid sm:grid-cols-2 gap-3">
           {programDays.map((day) => {
-            const isDone = sessions.some(
+            const isDone = cycleSessions.some(
               (s) => s.week === currentWeek && s.dayId === day.dayId && s.completed
             );
             return (
