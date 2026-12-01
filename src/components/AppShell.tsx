@@ -1,0 +1,194 @@
+"use client";
+
+import React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Dumbbell,
+  Calendar,
+  TrendingUp,
+  Library,
+  Trophy,
+  ShieldCheck,
+  LogIn,
+  LogOut,
+  Home as HomeIcon,
+  Building2,
+} from "lucide-react";
+import { useApp } from "@/context/AppContext";
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const {
+    firebaseUser,
+    authLoading,
+    isFirebaseConfigured,
+    profile,
+    lang,
+    setLang,
+    t,
+    loginWithGoogle,
+    logout,
+    updateProfile,
+  } = useApp();
+
+  const isAdmin = Boolean(profile?.isAdmin || profile?.role === "admin");
+  const mode = profile?.defaultMode || "home";
+
+  const navItems = [
+    { href: "/", label: t("navToday"), icon: Dumbbell },
+    ...(firebaseUser
+      ? [
+          { href: "/calendar", label: t("navCalendar"), icon: Calendar },
+          { href: "/progress", label: t("navProgress"), icon: TrendingUp },
+        ]
+      : []),
+    { href: "/library", label: t("navLibrary"), icon: Library },
+    { href: "/leaderboard", label: t("navLeaderboard"), icon: Trophy },
+    ...(isAdmin ? [{ href: "/admin", label: t("navAdmin"), icon: ShieldCheck }] : []),
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#0A0A0C] text-zinc-100 flex flex-col pb-20 md:pb-0">
+      {/* Top Header */}
+      <header className="sticky top-0 z-40 border-b border-zinc-800/80 bg-[#0A0A0C]/90 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+          <Link href="/" className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#FF4D2D] text-xs font-black text-white">
+              8S
+            </span>
+            <span className="font-extrabold tracking-tight text-base">
+              8<span className="text-[#FF4D2D]">Shift</span>
+            </span>
+          </Link>
+
+          {/* Desktop Nav */}
+          <nav className="hidden md:flex items-center gap-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition ${
+                    active
+                      ? "bg-zinc-800 text-white"
+                      : "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Right Controls: Home/Gym + Lang + Auth */}
+          <div className="flex items-center gap-1.5">
+            {firebaseUser && (
+              <button
+                onClick={() =>
+                  updateProfile({ defaultMode: mode === "home" ? "gym" : "home" })
+                }
+                className="flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-900 hover:border-zinc-500 transition"
+                title="Toggle Home / Gym mode"
+              >
+                {mode === "home" ? (
+                  <>
+                    <HomeIcon className="w-3.5 h-3.5 text-lime-400" />
+                    <span>{t("homeMode")}</span>
+                  </>
+                ) : (
+                  <>
+                    <Building2 className="w-3.5 h-3.5 text-[#FF4D2D]" />
+                    <span>{t("gymMode")}</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <button
+              onClick={() => setLang(lang === "en" ? "bn" : "en")}
+              className="px-2.5 py-1 rounded-full text-xs font-semibold border border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-zinc-500 transition"
+            >
+              {lang === "en" ? "বাংলা" : "EN"}
+            </button>
+
+            {authLoading ? (
+              <div className="w-8 h-8 rounded-full bg-zinc-800 animate-pulse" />
+            ) : firebaseUser ? (
+              <button
+                onClick={logout}
+                className="flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-300 transition"
+                title={t("signOut")}
+              >
+                {firebaseUser.photoURL ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={firebaseUser.photoURL}
+                    alt={firebaseUser.displayName || "User"}
+                    className="w-6 h-6 rounded-full"
+                  />
+                ) : (
+                  <span className="w-6 h-6 rounded-full bg-[#FF4D2D] flex items-center justify-center text-[10px] font-bold text-white">
+                    {(firebaseUser.email || "U")[0].toUpperCase()}
+                  </span>
+                )}
+                <LogOut className="w-3.5 h-3.5 text-zinc-400" />
+              </button>
+            ) : (
+              <button
+                onClick={loginWithGoogle}
+                disabled={!isFirebaseConfigured}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FF4D2D] hover:bg-[#ff6245] disabled:opacity-50 text-white text-xs font-bold transition"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t("signInGoogle")}</span>
+                <span className="sm:hidden">Sign In</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-5">
+        {!isFirebaseConfigured && (
+          <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
+            Firebase is not configured yet. Add{" "}
+            <code className="font-mono text-amber-100">NEXT_PUBLIC_FIREBASE_*</code>{" "}
+            variables to <code className="font-mono">.env.local</code> to enable Google
+            Sign-In and cloud syncing.
+          </div>
+        )}
+        {children}
+      </main>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-zinc-800 bg-[#0E0E12]/95 backdrop-blur-md">
+        <div
+          className="grid h-16 max-w-lg mx-auto"
+          style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))` }}
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
+                  active ? "text-[#FF4D2D]" : "text-zinc-400"
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
