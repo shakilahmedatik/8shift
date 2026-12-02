@@ -17,9 +17,51 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "8Shift — Multi-Stage Training, Strength & Transformation Tracker",
+  metadataBase: new URL("https://8shift.vercel.app"),
+  applicationName: "8Shift",
+  title: {
+    default: "8Shift — Multi-Stage Training, Strength & Transformation Tracker",
+    template: "%s · 8Shift",
+  },
   description:
-    "Adaptive workout tracker for every training stage and discipline: guided form cues, strength & hypertrophy splits, calisthenics, conditioning timers, and 1,000+ exercise demos.",
+    "Adaptive workout PWA for every training stage and discipline: guided form cues, 1,500+ video & GIF exercise demos, interactive SVG muscle maps, smart swaps, and offline session logging.",
+  keywords: [
+    "8Shift",
+    "workout tracker",
+    "strength training app",
+    "hypertrophy split",
+    "calisthenics tracker",
+    "exercise library",
+    "barbell plate calculator",
+    "fitness PWA",
+    "progressive overload",
+    "1RM calculator",
+  ],
+  authors: [{ name: "Shakil Ahmed Atik", url: "https://github.com/shakilahmedatik" }],
+  creator: "Shakil Ahmed Atik",
+  openGraph: {
+    type: "website",
+    url: "https://8shift.vercel.app",
+    siteName: "8Shift",
+    title: "8Shift — Multi-Stage Training, Strength & Transformation Tracker",
+    description:
+      "Structured multi-stage training tracks, live video & GIF form demos, interactive SVG muscle maps, smart gear swaps, and offline-first workout tracking.",
+    images: [
+      {
+        url: "/icons/icon-512.png",
+        width: 512,
+        height: 512,
+        alt: "8Shift Workout & Transformation Tracker",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary",
+    title: "8Shift — Train Smarter at Every Stage",
+    description:
+      "Adaptive multi-stage workout tracker with 1,500+ video/GIF demos, SVG muscle maps, smart swaps, and offline logging.",
+    images: ["/icons/icon-512.png"],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

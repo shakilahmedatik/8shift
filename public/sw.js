@@ -5,7 +5,6 @@ const PRECACHE_URLS = [
   "/programs",
   "/library",
   "/leaderboard",
-  "/generate",
   "/manifest.webmanifest",
 ];
 
