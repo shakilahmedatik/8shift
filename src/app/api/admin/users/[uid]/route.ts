@@ -43,7 +43,7 @@ export async function PATCH(
     const updated = await UserProfile.findOneAndUpdate(
       { uid },
       { $set: updates },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
 
     if (!updated) {

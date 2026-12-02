@@ -97,6 +97,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = req.nextUrl;
     const q = (searchParams.get("q") || "").trim();
     const bodyPart = (searchParams.get("bodyPart") || "").trim();
+    const muscle = (searchParams.get("muscle") || "").trim();
     const format = (searchParams.get("format") || "").trim();
     const equipment = (searchParams.get("equipment") || "").trim();
     const difficulty = (searchParams.get("difficulty") || "").trim();
@@ -154,6 +155,23 @@ export async function GET(req: NextRequest) {
     }
     if (bodyPart && bodyPart !== "All") {
       filter.bodyPart = bodyPart;
+    }
+    if (muscle) {
+      const lowerMuscle = muscle.toLowerCase();
+      if (lowerMuscle === "core") {
+        filter.primaryMuscle = { $regex: "abs|core|oblique", $options: "i" };
+      } else if (lowerMuscle === "back") {
+        filter.primaryMuscle = {
+          $regex: "back|lat|trap|rhomboid|erector",
+          $options: "i",
+        };
+      } else if (lowerMuscle === "shoulders") {
+        filter.primaryMuscle = { $regex: "shoulder|delt", $options: "i" };
+      } else if (lowerMuscle === "chest") {
+        filter.primaryMuscle = { $regex: "chest|pec", $options: "i" };
+      } else {
+        filter.primaryMuscle = { $regex: muscle, $options: "i" };
+      }
     }
     if (format === "gif" || format === "mp4" || format === "jpg" || format === "png") {
       filter.format = format;

@@ -22,7 +22,7 @@ export async function PATCH(req: NextRequest) {
           days: body.days,
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     ).lean();
 
     return NextResponse.json({ program: updated });

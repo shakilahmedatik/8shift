@@ -25,6 +25,7 @@ import {
 import {
   clearGuestSessions,
   DEFAULT_GUEST_PREFS,
+  getGuestSessionCount,
   getGuestSessions,
   getPendingSyncCount,
   getSyncQueue,
@@ -32,6 +33,7 @@ import {
   loadLocalWeightUnit,
   MetricType,
   notifyOfflineStore,
+  removeGuestSession,
   removeQueuedSession,
   saveGuestPrefs,
   saveLocalWeightUnit,
@@ -137,8 +139,11 @@ interface AppContextValue {
   setWeightUnit: (unit: WeightUnit) => Promise<void>;
   isOnline: boolean;
   pendingSyncCount: number;
+  guestSessionCount: number;
   refreshPendingSync: () => void;
   syncOfflineSessions: () => Promise<number>;
+  claimGuestSessions: () => Promise<number>;
+  discardGuestSessions: () => void;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   authFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -186,6 +191,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const pendingSyncCount = useSyncExternalStore(
     subscribeOfflineStore,
     getPendingSyncCount,
+    () => 0
+  );
+  const guestSessionCount = useSyncExternalStore(
+    subscribeOfflineStore,
+    getGuestSessionCount,
     () => 0
   );
 
@@ -278,15 +288,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const queued = getSyncQueue();
-    const guest = getGuestSessions();
-    const all = [...guest, ...queued];
-    if (all.length === 0) {
+    if (queued.length === 0) {
       refreshPendingSync();
       return 0;
     }
 
     let synced = 0;
-    for (const payload of all) {
+    for (const payload of queued) {
       try {
         const res = await authFetch("/api/sessions", {
           method: "POST",
@@ -301,12 +309,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (guest.length > 0 && synced >= guest.length) {
-      clearGuestSessions();
-    }
     refreshPendingSync();
     return synced;
   }, [firebaseUser, authFetch, refreshPendingSync]);
+
+  const claimGuestSessions = useCallback(async () => {
+    if (!firebaseUser || (typeof navigator !== "undefined" && !navigator.onLine)) {
+      refreshPendingSync();
+      return 0;
+    }
+    const guest = getGuestSessions();
+    if (guest.length === 0) return 0;
+
+    let claimed = 0;
+    for (const payload of guest) {
+      try {
+        const res = await authFetch("/api/sessions", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          removeGuestSession(payload.clientSessionId);
+          claimed++;
+        }
+      } catch {
+        // leave remaining guest items for retry
+      }
+    }
+
+    refreshPendingSync();
+    return claimed;
+  }, [firebaseUser, authFetch, refreshPendingSync]);
+
+  const discardGuestSessions = useCallback(() => {
+    clearGuestSessions();
+    refreshPendingSync();
+  }, [refreshPendingSync]);
 
   useEffect(() => {
     if (!isFirebaseConfigured) return;
@@ -429,8 +467,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setWeightUnit,
         isOnline,
         pendingSyncCount,
+        guestSessionCount,
         refreshPendingSync,
         syncOfflineSessions,
+        claimGuestSessions,
+        discardGuestSessions,
         loginWithGoogle,
         logout,
         authFetch,

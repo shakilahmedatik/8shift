@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Search, Library as LibraryIcon, Maximize2, Layers } from "lucide-react";
+import { Search, Library as LibraryIcon, Maximize2, Layers, RotateCcw } from "lucide-react";
 import { MediaPreview } from "@/components/MediaPreview";
 import { ExerciseModal, ModalVariantOption } from "@/components/ExerciseModal";
+import {
+  MuscleBodyMap,
+} from "@/components/MuscleBodyMap";
+import { mapMuscleToLibraryFilter, type MuscleGroup } from "@/lib/analytics";
 
 interface AssetItem {
   _id: string;
@@ -43,6 +47,8 @@ export default function LibraryPage() {
   const [q, setQ] = useState("");
   const [bodyPart, setBodyPart] = useState("All");
   const [clipType, setClipType] = useState("single");
+  const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | null>(null);
+  const [showMuscleMap, setShowMuscleMap] = useState(false);
   const [movementPattern, setMovementPattern] = useState("all");
   const [format, setFormat] = useState("all");
   const [equipment, setEquipment] = useState("all");
@@ -63,12 +69,36 @@ export default function LibraryPage() {
   });
   if (q.trim()) requestParams.set("q", q.trim());
   if (bodyPart !== "All") requestParams.set("bodyPart", bodyPart);
+  if (selectedMuscle) {
+    requestParams.set("muscle", mapMuscleToLibraryFilter(selectedMuscle).muscleQuery);
+  }
   if (movementPattern !== "all") requestParams.set("movementPattern", movementPattern);
   if (format !== "all") requestParams.set("format", format);
   if (equipment !== "all") requestParams.set("equipment", equipment);
   if (difficulty !== "all") requestParams.set("difficulty", difficulty);
   const requestKey = requestParams.toString();
   const loading = loadedKey !== requestKey;
+
+  function handleSelectMuscle(muscle: MuscleGroup | null) {
+    setSelectedMuscle(muscle);
+    if (muscle) {
+      setBodyPart(mapMuscleToLibraryFilter(muscle).bodyPart);
+    } else {
+      setBodyPart("All");
+    }
+    setPage(1);
+  }
+
+  function resetAllFilters() {
+    setQ("");
+    setBodyPart("All");
+    setSelectedMuscle(null);
+    setMovementPattern("all");
+    setFormat("all");
+    setEquipment("all");
+    setDifficulty("all");
+    setPage(1);
+  }
 
   useEffect(() => {
     let active = true;
@@ -106,9 +136,9 @@ export default function LibraryPage() {
         </span>
       </div>
 
-      {/* Clip Type Tabs */}
+      {/* Clip Type Tabs + Muscle Map Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-xl border border-zinc-800 bg-[#131318] p-1 gap-1">
+        <div className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-[#131318] p-1 gap-1">
           {CLIP_TABS.map((t) => (
             <button
               key={t.id}
@@ -127,7 +157,40 @@ export default function LibraryPage() {
             </button>
           ))}
         </div>
+
+        <div className="flex items-center gap-2">
+          {selectedMuscle && (
+            <button
+              type="button"
+              onClick={() => handleSelectMuscle(null)}
+              className="px-2.5 py-1.5 rounded-xl border border-[#FF4D2D]/50 bg-[#FF4D2D]/15 text-[#FF4D2D] text-xs font-bold"
+            >
+              Muscle: {selectedMuscle} ×
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowMuscleMap((prev) => !prev)}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition ${
+              showMuscleMap
+                ? "bg-[#FF4D2D] border-[#FF4D2D] text-white"
+                : "bg-[#131318] border-zinc-800 text-zinc-300 hover:border-zinc-600"
+            }`}
+          >
+            {showMuscleMap ? "Hide Muscle Map" : "Muscle Map Filter"}
+          </button>
+        </div>
       </div>
+
+      {showMuscleMap && (
+        <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-4">
+          <MuscleBodyMap
+            mode="filter"
+            selectedMuscle={selectedMuscle}
+            onSelectMuscle={handleSelectMuscle}
+          />
+        </div>
+      )}
 
       {/* Filters */}
       <div className="space-y-3">
@@ -216,6 +279,7 @@ export default function LibraryPage() {
               key={bp}
               onClick={() => {
                 setBodyPart(bp);
+                setSelectedMuscle(null);
                 setPage(1);
               }}
               className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition ${
@@ -241,9 +305,18 @@ export default function LibraryPage() {
           ))}
         </div>
       ) : assets.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center text-xs text-zinc-400">
-          No media assets match these filters. Try resetting filters or run{" "}
-          <code className="text-zinc-200">npm run enrich:assets -- --sync-db</code>.
+        <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center space-y-3">
+          <p className="text-xs text-zinc-400">
+            No exercises match these filters yet.
+          </p>
+          <button
+            type="button"
+            onClick={resetAllFilters}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FF4D2D] hover:bg-[#ff6245] text-white text-xs font-bold transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset All Filters
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">

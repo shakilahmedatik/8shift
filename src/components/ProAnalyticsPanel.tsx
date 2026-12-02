@@ -21,6 +21,7 @@ import { kgToDisplay, type WeightUnit } from "@/lib/units";
 import type { ExperienceLevel } from "@/models/UserProfile";
 import type { IProgramDay } from "@/models/ProgramTemplate";
 import type { GuestHabitEntry } from "@/lib/offline-store";
+import { MuscleBodyMap } from "@/components/MuscleBodyMap";
 
 interface ProAnalyticsPanelProps {
   sessions: AnalyticsSessionInput[];
@@ -160,7 +161,7 @@ export function ProAnalyticsPanel({
         </div>
         {summary.readinessAlert.level !== "optimal" && (
           <Link
-            href="/generate?goal=mobility&minutes=20"
+            href="/programs?tab=express&goal=mobility&minutes=20"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-lime-400 text-xs font-bold text-lime-300 shrink-0"
           >
             <Zap className="w-3.5 h-3.5" />
@@ -234,7 +235,7 @@ export function ProAnalyticsPanel({
       {/* Stage-Calibrated Weekly Muscle Volume & e1RM Curve */}
       <div className="grid lg:grid-cols-2 gap-4">
         {/* Muscle Volume Landmarks */}
-        <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-5 space-y-3">
+        <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-black flex items-center gap-2">
@@ -247,7 +248,12 @@ export function ProAnalyticsPanel({
             </div>
           </div>
 
-          <div className="space-y-2.5">
+          <MuscleBodyMap
+            mode="analytics"
+            volumes={summary.weeklyMuscleVolume}
+          />
+
+          <div className="space-y-2.5 pt-1 border-t border-zinc-800/70">
             {summary.weeklyMuscleVolume.map((bar) => {
               const fillPct = Math.min(100, (bar.latestWeekSets / maxMuscleBar) * 100);
               const mavStartPct = (bar.mavLow / maxMuscleBar) * 100;

@@ -61,3 +61,35 @@ export function calculatePlatesPerSide(
     remainder: Math.round(perSide * 100) / 100,
   };
 }
+
+export function formatPlateBreakdownHint(
+  totalWeight: number,
+  unit: WeightUnit
+): string {
+  if (!Number.isFinite(totalWeight) || totalWeight <= 0) return "";
+  const { barWeight, plates, remainder } = calculatePlatesPerSide(totalWeight, unit);
+  if (totalWeight < barWeight) return "";
+  if (totalWeight === barWeight || plates.length === 0) {
+    return `Bar only (${barWeight} ${unit})`;
+  }
+  const list = plates.map((p) => `${p.count}×${p.plate}`).join(" + ");
+  const rem = remainder > 0 ? ` (+${remainder})` : "";
+  return `Per side (${barWeight} ${unit} bar): ${list} ${unit}${rem}`;
+}
+
+export function isPlateLoadedExercise(
+  name: string,
+  equipment: string[] = []
+): boolean {
+  const lowerEq = equipment.map((e) => e.toLowerCase());
+  if (lowerEq.some((e) => e === "barbell" || e === "smith-machine")) {
+    return true;
+  }
+  const lower = name.toLowerCase();
+  if (/dumbbell|cable|machine|band|kettlebell|bodyweight|push-up|pull-up/i.test(lower)) {
+    return /smith/i.test(lower);
+  }
+  return /barbell|bench press|back squat|front squat|deadlift|overhead press|military press|skull crusher|hip thrust|bent-over row/i.test(
+    lower
+  );
+}

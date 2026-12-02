@@ -41,13 +41,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setWeightUnit,
     isOnline,
     pendingSyncCount,
+    guestSessionCount,
     syncOfflineSessions,
+    claimGuestSessions,
+    discardGuestSessions,
     loginWithGoogle,
     logout,
     updateProfile,
   } = useApp();
 
   const [openMenu, setOpenMenu] = useState<DropdownKey>(null);
+  const [claimingGuest, setClaimingGuest] = useState(false);
+  const [claimedCountNotice, setClaimedCountNotice] = useState<number | null>(null);
   const headerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -183,14 +188,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         </div>
                       </Link>
                       <Link
-                        href="/generate"
+                        href="/programs?tab=express"
                         onClick={closeMenu}
                         role="menuitem"
                         className="flex items-start gap-2.5 px-3 py-2 rounded-xl hover:bg-zinc-800/80 transition"
                       >
                         <Zap className="w-4 h-4 text-[#FF4D2D] shrink-0 mt-0.5" />
                         <div>
-                          <div className="text-xs font-bold text-white">Express Workout</div>
+                          <div className="text-xs font-bold text-white">Quick Session</div>
                           <div className="text-[11px] text-zinc-400">15–60 min on-demand builder</div>
                         </div>
                       </Link>
@@ -287,14 +292,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         </div>
                       </Link>
                       <Link
-                        href="/blueprint"
+                        href="/programs?tab=guide"
                         onClick={closeMenu}
                         role="menuitem"
                         className="flex items-start gap-2.5 px-3 py-2 rounded-xl hover:bg-zinc-800/80 transition"
                       >
                         <BookOpen className="w-4 h-4 text-lime-400 shrink-0 mt-0.5" />
                         <div>
-                          <div className="text-xs font-bold text-white">Blueprint Guide</div>
+                          <div className="text-xs font-bold text-white">Training Guide</div>
                           <div className="text-[11px] text-zinc-400">4-phase progression system</div>
                         </div>
                       </Link>
@@ -462,13 +467,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         Profile &amp; Gear Setup
                       </Link>
                       <Link
-                        href="/generate"
+                        href="/programs?tab=express"
                         onClick={closeMenu}
                         role="menuitem"
                         className="md:hidden flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-zinc-800/80 text-xs font-semibold text-zinc-200 transition"
                       >
                         <Zap className="w-4 h-4 text-[#FF4D2D]" />
-                        Express Workout
+                        Quick Session
                       </Link>
                       <Link
                         href="/calendar"
@@ -489,13 +494,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         Split Builder
                       </Link>
                       <Link
-                        href="/blueprint"
+                        href="/programs?tab=guide"
                         onClick={closeMenu}
                         role="menuitem"
                         className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-zinc-800/80 text-xs font-semibold text-zinc-200 transition"
                       >
                         <BookOpen className="w-4 h-4 text-lime-400" />
-                        Blueprint Guide
+                        Training Guide
                       </Link>
                       <button
                         type="button"
@@ -557,14 +562,69 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-5">
-        {!isFirebaseConfigured && (
+        {!isFirebaseConfigured && process.env.NODE_ENV !== "production" && (
           <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-            Firebase is not configured yet. Add{" "}
-            <code className="font-mono text-amber-100">NEXT_PUBLIC_FIREBASE_*</code>{" "}
-            variables to <code className="font-mono">.env.local</code> to enable Google
-            Sign-In and cloud syncing.
+            Sign-in is currently unavailable in local preview mode.
           </div>
         )}
+
+        {isSignedIn && guestSessionCount > 0 && isOnline && (
+          <div className="mb-4 rounded-2xl border border-lime-400/40 bg-lime-400/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-zinc-200">
+              <span className="font-black text-lime-300">
+                Save Guest Workout History:
+              </span>{" "}
+              You logged {guestSessionCount} guest workout
+              {guestSessionCount > 1 ? "s" : ""} on this device. Claim{" "}
+              {guestSessionCount > 1 ? "them" : "it"} into your cloud account?
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={claimingGuest}
+                onClick={async () => {
+                  setClaimingGuest(true);
+                  try {
+                    const count = await claimGuestSessions();
+                    if (count > 0) setClaimedCountNotice(count);
+                  } finally {
+                    setClaimingGuest(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-lime-400 hover:bg-lime-300 text-zinc-950 text-xs font-black disabled:opacity-50 transition"
+              >
+                {claimingGuest ? "Saving..." : "Save to Cloud"}
+              </button>
+              <button
+                type="button"
+                onClick={discardGuestSessions}
+                className="px-3 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-xs font-semibold text-zinc-300 transition"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
+
+        {claimedCountNotice !== null && (
+          <div className="mb-4 rounded-2xl border border-lime-400/40 bg-lime-400/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+            <span className="text-lime-200 font-semibold">
+              Saved {claimedCountNotice} guest workout
+              {claimedCountNotice > 1 ? "s" : ""} to your cloud history.{" "}
+              <Link href="/progress" className="underline font-bold text-white">
+                View Analytics →
+              </Link>
+            </span>
+            <button
+              type="button"
+              onClick={() => setClaimedCountNotice(null)}
+              className="text-zinc-400 hover:text-white font-bold"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {children}
       </main>
 

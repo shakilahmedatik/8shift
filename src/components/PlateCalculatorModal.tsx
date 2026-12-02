@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X, Calculator } from "lucide-react";
 import {
   calculatePlatesPerSide,
@@ -31,6 +31,15 @@ export function PlateCalculatorModal({
     String(kgToDisplay(initialWeightKg || 20, unit))
   );
   const [reps, setReps] = useState<number>(Math.max(1, initialReps || 8));
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 

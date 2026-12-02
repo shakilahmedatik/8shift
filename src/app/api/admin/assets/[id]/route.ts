@@ -45,7 +45,7 @@ export async function PATCH(
     const asset = await ExerciseAsset.findByIdAndUpdate(
       id,
       { $set: updates },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
 
     if (!asset) {

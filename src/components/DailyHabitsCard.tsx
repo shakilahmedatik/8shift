@@ -142,11 +142,11 @@ export function DailyHabitsCard({
         <div className="flex items-center gap-2">
           {saving && <span className="text-[10px] text-zinc-500">Saving...</span>}
           <Link
-            href="/blueprint"
+            href="/programs?tab=guide"
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-[11px] font-bold text-zinc-200"
           >
             <BookOpen className="w-3.5 h-3.5 text-[#FF4D2D]" />
-            Blueprint Guide
+            Guide
           </Link>
         </div>
       </div>

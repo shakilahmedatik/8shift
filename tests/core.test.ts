@@ -8,10 +8,16 @@ import {
   computeProAnalytics,
   CORE_MUSCLES,
   getExerciseHistorySeries,
+  mapMuscleToLibraryFilter,
 } from "@/lib/analytics";
 import { matchesUserEquipment, rankSmartSwaps } from "@/lib/smart-swap";
 import { canonicalizeExerciseSlug, inferClipType } from "@/lib/asset-taxonomy";
 import { shiftMissedDaysForward } from "@/lib/schedule";
+import {
+  formatPlateBreakdownHint,
+  isPlateLoadedExercise,
+} from "@/lib/units";
+import { computeSessionProgressions } from "@/lib/progression";
 
 interface EnrichedAssetFixture {
   localKey: string;
@@ -300,5 +306,44 @@ describe("Pro analytics, cross-track history & schedule shift", () => {
     });
     assert.equal(shifted.shiftedCount, 1);
     assert.deepEqual(shifted.nextSlots, ["A", "Walk", "B", "C", "D", "Mobility", "Rest"]);
+  });
+
+  it("formats barbell plate breakdown hints and maps all 10 body-map muscles", () => {
+    assert.equal(formatPlateBreakdownHint(20, "kg"), "Bar only (20 kg)");
+    assert.equal(formatPlateBreakdownHint(70, "kg"), "Per side (20 kg bar): 1×25 kg");
+    assert.equal(
+      formatPlateBreakdownHint(135, "lbs"),
+      "Per side (45 lbs bar): 1×45 lbs"
+    );
+    assert.equal(isPlateLoadedExercise("Barbell Bench Press", ["barbell"]), true);
+    assert.equal(isPlateLoadedExercise("Dumbbell Curl", ["dumbbell"]), false);
+
+    assert.equal(CORE_MUSCLES.length, 10);
+    for (const m of CORE_MUSCLES) {
+      const mapped = mapMuscleToLibraryFilter(m);
+      assert.ok(mapped.bodyPart.length > 0);
+      assert.ok(mapped.muscleQuery.length > 0);
+    }
+
+    const prog = computeSessionProgressions([
+      {
+        programKey: "transform8",
+        cycleNumber: 1,
+        week: 1,
+        dayId: "A",
+        sessionDate: "2026-12-01",
+        completed: true,
+        exercises: [
+          {
+            exerciseId: "T8_A2",
+            exerciseName: "Barbell Overhead Press",
+            metricType: "weight_reps",
+            sets: [{ setNumber: 1, setType: "working", weightKg: 70, reps: 10, completed: true }],
+          },
+        ],
+      },
+    ]);
+    assert.equal(prog.lastByExercise["T8_A2"]?.topWeightKg, 70);
+    assert.equal(prog.lastByExercise["T8_A2"]?.sets.length, 1);
   });
 });

@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
           notes: body.notes || "",
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     ).lean();
 
     return NextResponse.json({ benchmark: updated });

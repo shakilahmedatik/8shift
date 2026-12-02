@@ -109,7 +109,11 @@ export function notifyOfflineStore(): void {
 }
 
 export function getPendingSyncCount(): number {
-  return getSyncQueue().length + getGuestSessions().length;
+  return getSyncQueue().length;
+}
+
+export function getGuestSessionCount(): number {
+  return getGuestSessions().length;
 }
 
 function safeStorage(): Storage | null {
@@ -234,6 +238,20 @@ export function saveGuestSession(payload: PendingSessionPayload): void {
   existing.push(payload);
   try {
     storage.setItem(GUEST_DONE_KEY, JSON.stringify(existing));
+    notifyOfflineStore();
+  } catch {
+    // ignore
+  }
+}
+
+export function removeGuestSession(clientSessionId: string): void {
+  const storage = safeStorage();
+  if (!storage) return;
+  const remaining = getGuestSessions().filter(
+    (item) => item.clientSessionId !== clientSessionId
+  );
+  try {
+    storage.setItem(GUEST_DONE_KEY, JSON.stringify(remaining));
     notifyOfflineStore();
   } catch {
     // ignore

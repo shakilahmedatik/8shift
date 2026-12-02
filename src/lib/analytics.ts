@@ -75,6 +75,34 @@ export const CORE_MUSCLES = [
 
 export type MuscleGroup = (typeof CORE_MUSCLES)[number];
 
+export function mapMuscleToLibraryFilter(muscle: MuscleGroup): {
+  bodyPart: string;
+  muscleQuery: string;
+} {
+  switch (muscle) {
+    case "Chest":
+      return { bodyPart: "Chest", muscleQuery: "Chest" };
+    case "Lats & Back":
+      return { bodyPart: "Back", muscleQuery: "Back" };
+    case "Shoulders":
+      return { bodyPart: "Shoulders", muscleQuery: "Shoulders" };
+    case "Biceps":
+      return { bodyPart: "Arms", muscleQuery: "Biceps" };
+    case "Triceps":
+      return { bodyPart: "Arms", muscleQuery: "Triceps" };
+    case "Quads":
+      return { bodyPart: "Legs", muscleQuery: "Quads" };
+    case "Hamstrings":
+      return { bodyPart: "Legs", muscleQuery: "Hamstrings" };
+    case "Glutes":
+      return { bodyPart: "Legs", muscleQuery: "Glutes" };
+    case "Calves":
+      return { bodyPart: "Legs", muscleQuery: "Calves" };
+    case "Abs & Core":
+      return { bodyPart: "Abs", muscleQuery: "Core" };
+  }
+}
+
 export function emptyMuscleRecord(): Record<MuscleGroup, number> {
   return {
     Chest: 0,

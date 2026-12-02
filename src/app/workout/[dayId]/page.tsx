@@ -38,9 +38,14 @@ import {
   RotateCcw,
   Download,
   Share2,
+  BookOpen,
 } from "lucide-react";
 import { useApp, ProgramExerciseDTO, ProgramTemplateDTO } from "@/context/AppContext";
 import { getPhaseForWeek, RPE_SCALE } from "@/lib/program-data";
+import {
+  BLUEPRINT_PROGRESSION_RULES,
+  BLUEPRINT_RPE_SCALE,
+} from "@/lib/blueprint-content";
 import { MediaPreview } from "@/components/MediaPreview";
 import {
   ExerciseModal,
@@ -77,10 +82,15 @@ import {
 import {
   displayToKg,
   estimateOneRepMax,
+  formatPlateBreakdownHint,
+  isPlateLoadedExercise,
   kgToDisplay,
 } from "@/lib/units";
 import { matchesUserEquipment } from "@/lib/smart-swap";
-import type { LastExerciseSnapshot } from "@/app/api/sessions/route";
+import {
+  computeSessionProgressions,
+  type LastExerciseSnapshot,
+} from "@/lib/progression";
 
 interface AssetOption {
   _id: string;
@@ -354,6 +364,16 @@ function WorkoutPlayerInner() {
     url?: string;
     bodyPart?: string;
   } | null>(null);
+  const [showRpeGuide, setShowRpeGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showRpeGuide) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowRpeGuide(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showRpeGuide]);
   const [modalProgressions, setModalProgressions] = useState<ProgressionBundle>({
     easier: [],
     harder: [],
@@ -550,7 +570,9 @@ function WorkoutPlayerInner() {
     if (!firebaseUser || programKey === "ondemand") {
       Promise.resolve().then(() => {
         if (!active) return;
-        setAllSessions(getGuestSessions());
+        const guestList = getGuestSessions();
+        setAllSessions(guestList);
+        setLastByExercise(computeSessionProgressions(guestList).lastByExercise);
         if (!(local && local.exercises?.length)) {
           setSessionHydratedKey(draftKey);
         }
@@ -1120,6 +1142,39 @@ function WorkoutPlayerInner() {
     });
   }
 
+  function fillExerciseFromLast(exIdx: number) {
+    const ex = exercisesState[exIdx];
+    const prevSets = ex ? lastByExercise[ex.exerciseId]?.sets : undefined;
+    if (!ex || !prevSets || prevSets.length === 0) return;
+
+    const next = exercisesState.map((item, i) => {
+      if (i !== exIdx) return item;
+      let workingCursor = 0;
+      return {
+        ...item,
+        sets: item.sets.map((st) => {
+          if (st.completed || st.setType === "warmup") return st;
+          const snap =
+            prevSets[workingCursor] || prevSets[prevSets.length - 1];
+          workingCursor += 1;
+          if (!snap) return st;
+          return {
+            ...st,
+            weightKg: snap.weightKg,
+            reps: snap.reps,
+            ...(typeof snap.durationSec === "number"
+              ? { durationSec: snap.durationSec }
+              : {}),
+            ...(typeof snap.distanceM === "number"
+              ? { distanceM: snap.distanceM }
+              : {}),
+          };
+        }),
+      };
+    });
+    updateExerciseList(next);
+  }
+
   function applySuggestedProgression(exIdx: number) {
     const ex = exercisesState[exIdx];
     const last = ex ? lastByExercise[ex.exerciseId] : undefined;
@@ -1369,10 +1424,13 @@ function WorkoutPlayerInner() {
       if (!firebaseUser) {
         saveGuestSession(payload);
         clearDraft(draftKey);
+        const guestList = getGuestSessions();
+        setAllSessions(guestList);
+        setLastByExercise(computeSessionProgressions(guestList).lastByExercise);
         refreshPendingSync();
         setWorkoutSharePayload(recapCard);
         setSavedMsg(
-          "Saved locally in Guest Mode! Sign in with Google anytime to sync to the cloud."
+          "Saved locally in Guest Mode! Sign in with Google anytime to claim to cloud."
         );
         return;
       }
@@ -1695,7 +1753,20 @@ function WorkoutPlayerInner() {
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {last &&
+                last.sets.length > 0 &&
+                ex.sets.some((st) => !st.completed && st.setType !== "warmup") && (
+                  <button
+                    type="button"
+                    onClick={() => fillExerciseFromLast(exIdx)}
+                    className="inline-flex items-center gap-1 text-lime-300 hover:text-lime-200 font-semibold"
+                    title="Prefill all incomplete working sets with your last logged session"
+                  >
+                    <Copy className="w-3 h-3" />
+                    Fill Last
+                  </button>
+                )}
               {stageMode === "pro" &&
                 ex.metricType === "weight_reps" &&
                 !hasWarmupSets && (
@@ -1761,6 +1832,11 @@ function WorkoutPlayerInner() {
               holdTarget?.exIdx === exIdx && holdTarget?.setIdx === setIdx;
             const displayW = kgToDisplay(s.weightKg, weightUnit);
             const prevSetSnap = last?.sets?.[setIdx];
+            const plateHint =
+              ex.metricType === "weight_reps" &&
+              isPlateLoadedExercise(ex.exerciseName, meta?.equipment || [])
+                ? formatPlateBreakdownHint(displayW, weightUnit)
+                : "";
             const pct1Rm =
               stageMode === "pro" &&
               refE1rmKg > 0 &&
@@ -2034,10 +2110,10 @@ function WorkoutPlayerInner() {
                   </div>
                 </div>
 
-                {/* Inline Micro-Row: Copy Prev, %1RM (Pro), Live PR */}
-                {(prevSetSnap || pct1Rm > 0 || isLivePr) && (
+                {/* Inline Micro-Row: Copy Prev, Plate Hint, %1RM (Pro), Live PR */}
+                {(prevSetSnap || plateHint || pct1Rm > 0 || isLivePr) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px]">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {prevSetSnap && !s.completed && (
                         <button
                           type="button"
@@ -2051,6 +2127,22 @@ function WorkoutPlayerInner() {
                             : prevSetSnap.weightKg > 0
                             ? `${kgToDisplay(prevSetSnap.weightKg, weightUnit)}${weightUnit}×${prevSetSnap.reps}`
                             : `${prevSetSnap.reps} reps`}
+                        </button>
+                      )}
+                      {plateHint && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCalcTarget({
+                              name: ex.exerciseName,
+                              weightKg: s.weightKg || 20,
+                              reps: s.reps || 8,
+                            })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 hover:border-[#FF4D2D]/60 text-zinc-300 font-semibold transition"
+                          title="Open barbell plate calculator"
+                        >
+                          {plateHint}
                         </button>
                       )}
                       {pct1Rm > 0 && (
@@ -2134,6 +2226,16 @@ function WorkoutPlayerInner() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRpeGuide(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 text-xs font-bold transition"
+              title="Open RPE Effort Scale & Progression Guide"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-[#FF4D2D]" />
+              <span className="hidden sm:inline">Guide</span>
+            </button>
+
             <button
               type="button"
               onClick={handleCacheWorkoutOffline}
@@ -2886,6 +2988,91 @@ function WorkoutPlayerInner() {
           payload={workoutSharePayload}
           onClose={() => setShowShareModal(false)}
         />
+      )}
+
+      {showRpeGuide && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="RPE and Progression Guide"
+          onClick={() => setShowRpeGuide(false)}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-hidden"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl max-h-[88dvh] flex flex-col rounded-2xl sm:rounded-3xl border border-zinc-800 bg-[#131318] shadow-2xl overflow-hidden"
+          >
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5 border-b border-zinc-800">
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-wider text-[#FF4D2D]">
+                  In-Session Guide
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-white">
+                  RPE Scale &amp; Progression Rules
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRpeGuide(false)}
+                aria-label="Close guide"
+                className="p-2 rounded-full bg-zinc-900 border border-zinc-700 hover:border-zinc-500 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+              {isTransform8 && (
+                <div className="rounded-xl border border-[#FF4D2D]/30 bg-[#FF4D2D]/10 p-3 text-xs space-y-1">
+                  <div className="font-black text-[#FF4D2D]">
+                    Active Phase: {phase.code} · {phase.name}
+                  </div>
+                  <p className="text-zinc-200">{phase.note}</p>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-black uppercase tracking-wider text-zinc-400">
+                  Effort Rating (RPE &amp; Reps in Reserve)
+                </div>
+                {BLUEPRINT_RPE_SCALE.map((row) => (
+                  <div
+                    key={row.rpe}
+                    className="flex items-start justify-between gap-3 rounded-xl bg-zinc-900/80 border border-zinc-800 p-2.5 text-xs"
+                  >
+                    <div>
+                      <span className="font-black text-white">RPE {row.rpe}</span>
+                      <span className="text-zinc-400 ml-1.5">({row.rir})</span>
+                      <p className="text-zinc-400 text-[11px] mt-0.5">
+                        {row.description}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-[10px] font-bold shrink-0">
+                      {row.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-[11px] font-black uppercase tracking-wider text-lime-400">
+                  Progression &amp; Safety Rules
+                </div>
+                {BLUEPRINT_PROGRESSION_RULES.map((rule) => (
+                  <div
+                    key={rule.id}
+                    className="rounded-xl bg-zinc-900/80 border border-zinc-800 p-2.5 text-xs space-y-0.5"
+                  >
+                    <div className="font-bold text-white">{rule.title}</div>
+                    <p className="text-zinc-400 text-[11px] leading-relaxed">
+                      {rule.detail}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

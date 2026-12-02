@@ -70,7 +70,7 @@ export async function PATCH(req: NextRequest) {
     const updated = await UserProfile.findOneAndUpdate(
       { uid },
       { $set: allowed },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
 
     return NextResponse.json({ user: { ...updated, isAdmin } });

@@ -246,18 +246,18 @@ export default function DashboardPage() {
                 Equipment &amp; Joint Setup
               </Link>
               <Link
-                href="/blueprint"
+                href="/programs?tab=guide"
                 className="text-zinc-400 hover:text-white inline-flex items-center gap-1"
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                Blueprint Hub
+                Training Guide
               </Link>
               <Link
-                href="/generate"
+                href="/programs?tab=express"
                 className="text-lime-400 font-semibold hover:underline inline-flex items-center gap-1"
               >
                 <Zap className="w-3.5 h-3.5" />
-                Express / On-Demand
+                Quick Session
               </Link>
               <button
                 type="button"
@@ -401,7 +401,7 @@ export default function DashboardPage() {
             )}
           </div>
           <Link
-            href="/generate?goal=mobility&minutes=20"
+            href="/programs?tab=express&goal=mobility&minutes=20"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-lime-400 text-xs font-bold text-lime-300 shrink-0"
           >
             <Zap className="w-3.5 h-3.5" />
