@@ -24,7 +24,6 @@ import {
 } from "@/lib/offline-store";
 import type { AnalyticsSessionInput } from "@/lib/analytics";
 import { ProAnalyticsPanel } from "@/components/ProAnalyticsPanel";
-import { SpreadsheetSyncPanel } from "@/components/SpreadsheetSyncPanel";
 import {
   ShareSummaryCardModal,
   type ShareCardPayload,
@@ -422,7 +421,7 @@ export default function ProgressPage() {
             Pro Analytics &amp; Progress
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            Weekly muscle volume landmarks, e1RM curves, 12-week heatmap, Excel portability, and shareable results.
+            Weekly muscle volume landmarks, e1RM curves, 12-week heatmap, and shareable results.
           </p>
         </div>
 
@@ -577,18 +576,6 @@ export default function ProgressPage() {
           })}
         </div>
       </section>
-
-      {/* Excel & CSV Import/Export */}
-      <SpreadsheetSyncPanel
-        athleteName={athleteName}
-        program={activeProgram}
-        sessions={sessions}
-        measurements={measurements}
-        prs={prs}
-        week1={week1}
-        week8={week8}
-        onImported={loadProgressData}
-      />
 
       {/* Body Measurements */}
       <section className="rounded-2xl border border-zinc-800 bg-[#131318] p-5 space-y-4">

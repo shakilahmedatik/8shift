@@ -33,7 +33,7 @@ export const BLUEPRINT_FIVE_STEPS: {
     step: 4,
     title: "Log every set, weight, rep, and RPE",
     detail:
-      "You cannot manage what you do not measure. Every session builds your estimated 1RM curve, 2-for-2 alerts, and Excel-portable history.",
+      "You cannot manage what you do not measure. Every session builds your estimated 1RM curve, 2-for-2 alerts, and cloud-synced history.",
   },
   {
     step: 5,
