@@ -1,69 +1,97 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
-import { ProgramTemplate } from "@/models/ProgramTemplate";
-import { WORKOUT_DAYS, PHASES, WARMUP_ITEMS, COOLDOWN_ITEMS } from "@/lib/program-data";
+import { ProgramTemplate, IProgramTemplate } from "@/models/ProgramTemplate";
+import { PHASES, WARMUP_ITEMS, COOLDOWN_ITEMS } from "@/lib/program-data";
+import { SYSTEM_PROGRAMS } from "@/lib/program-catalog";
+import { hydrateSystemProgram } from "@/lib/program-hydration";
 
-const DEFAULT_METRICS = new Map<
-  string,
-  { home: "weight_reps" | "reps" | "seconds" | "distance"; gym: "weight_reps" | "reps" | "seconds" | "distance" }
->();
-for (const d of WORKOUT_DAYS) {
-  for (const ex of d.exercises) {
-    DEFAULT_METRICS.set(ex.id, {
-      home: ex.home.metricType || "weight_reps",
-      gym: ex.gym.metricType || "weight_reps",
-    });
-  }
-}
-
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    let days = null;
+    const key = (req.nextUrl.searchParams.get("key") || "transform8").trim();
+    let program: IProgramTemplate | null = null;
+
     if (process.env.MONGODB_URI) {
       await connectDB();
-      const tpl = await ProgramTemplate.findOne({ key: "transform8" }).lean();
+      const tpl = await ProgramTemplate.findOne({ key }).lean();
       if (tpl && tpl.days?.length) {
-        days = tpl.days.map((d) => {
-          const raw = d as unknown as Record<string, unknown>;
-          return {
-            dayId: d.dayId,
-            code: d.code,
-            title: (d.title || raw.titleEn || `Day ${d.dayId}`) as string,
-            muscleFocus: (d.muscleFocus || raw.muscleFocusEn || "") as string,
-            exercises: (d.exercises || []).map((ex) => {
-              const fallback = DEFAULT_METRICS.get(ex.exerciseId);
-              return {
-                ...ex,
-                homeMetricType: ex.homeMetricType || fallback?.home || "weight_reps",
-                gymMetricType: ex.gymMetricType || fallback?.gym || "weight_reps",
-              };
-            }),
-          };
-        });
+        program = {
+          key: tpl.key,
+          name: tpl.name,
+          description:
+            tpl.description ||
+            SYSTEM_PROGRAMS.find((p) => p.key === tpl.key)?.description ||
+            "Structured multi-week training program.",
+          trackCategory: tpl.trackCategory || "transformation",
+          difficulty: tpl.difficulty || "intermediate",
+          weeks: tpl.weeks || 8,
+          daysPerWeek: tpl.daysPerWeek || tpl.days.length || 4,
+          isSystem: tpl.isSystem !== false,
+          ownerUid: tpl.ownerUid,
+          days: tpl.days.map((d) => {
+            const raw = d as unknown as Record<string, unknown>;
+            return {
+              dayId: d.dayId,
+              code: d.code,
+              title: (d.title || raw.titleEn || `Day ${d.dayId}`) as string,
+              muscleFocus: (d.muscleFocus || raw.muscleFocusEn || "") as string,
+              exercises: d.exercises || [],
+            };
+          }),
+        };
+      } else {
+        const spec = SYSTEM_PROGRAMS.find((p) => p.key === key);
+        if (spec) {
+          program = await hydrateSystemProgram(spec);
+          await ProgramTemplate.findOneAndUpdate(
+            { key: spec.key },
+            { $set: program },
+            { upsert: true }
+          );
+        }
       }
     }
 
-    if (!days) {
-      days = WORKOUT_DAYS.map((d) => ({
-        dayId: d.id,
-        code: d.code,
-        title: d.title,
-        muscleFocus: d.muscleFocus,
-        exercises: d.exercises.map((ex) => ({
-          exerciseId: ex.id,
-          order: ex.order,
-          bodyPart: ex.bodyPart,
-          isFinisher: Boolean(ex.isFinisher),
-          homeName: ex.home.name,
-          homeMetricType: ex.home.metricType || "weight_reps",
-          gymName: ex.gym.name,
-          gymMetricType: ex.gym.metricType || "weight_reps",
+    if (!program) {
+      const spec =
+        SYSTEM_PROGRAMS.find((p) => p.key === key) || SYSTEM_PROGRAMS[0];
+      program = {
+        key: spec.key,
+        name: spec.name,
+        description: spec.description,
+        trackCategory: spec.trackCategory,
+        difficulty: spec.difficulty,
+        weeks: spec.weeks,
+        daysPerWeek: spec.daysPerWeek,
+        isSystem: true,
+        days: spec.days.map((d) => ({
+          dayId: d.dayId,
+          code: d.code,
+          title: d.title,
+          muscleFocus: d.muscleFocus,
+          exercises: d.exercises.map((ex) => ({
+            exerciseId: ex.exerciseId,
+            order: ex.order,
+            bodyPart: ex.bodyPart,
+            isFinisher: Boolean(ex.isFinisher),
+            supersetGroup: ex.supersetGroup,
+            targetSets: ex.targetSets,
+            targetReps: ex.targetReps,
+            restSeconds: ex.restSeconds,
+            targetRpe: ex.targetRpe,
+            movementPattern: ex.movementPattern,
+            jointStress: ex.jointStress || [],
+            homeName: ex.homeName,
+            homeMetricType: ex.homeMetricType || "weight_reps",
+            gymName: ex.gymName,
+            gymMetricType: ex.gymMetricType || "weight_reps",
+          })),
         })),
-      }));
+      };
     }
 
     return NextResponse.json({
-      days,
+      program,
+      days: program.days,
       phases: PHASES,
       warmup: WARMUP_ITEMS,
       cooldown: COOLDOWN_ITEMS,

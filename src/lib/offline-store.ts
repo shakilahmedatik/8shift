@@ -25,9 +25,10 @@ export interface OfflineExerciseEntry {
 
 export interface WorkoutDraft {
   key: string;
+  programKey: string;
   cycleNumber: number;
   week: number;
-  dayId: "A" | "B" | "C" | "D";
+  dayId: string;
   mode: "home" | "gym";
   startedAt: number;
   updatedAt: number;
@@ -40,9 +41,10 @@ export interface WorkoutDraft {
 
 export interface PendingSessionPayload {
   clientSessionId: string;
+  programKey: string;
   cycleNumber: number;
   week: number;
-  dayId: "A" | "B" | "C" | "D";
+  dayId: string;
   mode: "home" | "gym";
   sessionDate: string;
   startedAt: string;
@@ -64,10 +66,20 @@ export interface PendingSessionPayload {
   completed: boolean;
 }
 
-const DRAFT_PREFIX = "8shift:draft:v2:";
+export interface GuestTrainingPrefs {
+  defaultMode: "home" | "gym";
+  trainingGoal: string;
+  experienceLevel: "beginner" | "intermediate" | "advanced";
+  equipmentAccess: string[];
+  excludedJoints: string[];
+  activeProgramKey: string;
+}
+
+const DRAFT_PREFIX = "8shift:draft:v3:";
 const QUEUE_KEY = "8shift:sync-queue:v2";
 const GUEST_DONE_KEY = "8shift:guest-sessions:v2";
 const GUEST_UNIT_KEY = "8shift:weight-unit:v1";
+const GUEST_PREFS_KEY = "8shift:guest-prefs:v1";
 
 function safeStorage(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -80,11 +92,12 @@ function safeStorage(): Storage | null {
 
 export function makeDraftKey(
   scope: string,
+  programKey: string,
   cycleNumber: number,
   week: number,
   dayId: string
 ): string {
-  return `${DRAFT_PREFIX}${scope}:c${cycleNumber}:w${week}:d${dayId}`;
+  return `${DRAFT_PREFIX}${scope}:${programKey}:c${cycleNumber}:w${week}:d${dayId}`;
 }
 
 export function loadDraft(key: string): WorkoutDraft | null {
@@ -135,6 +148,7 @@ export function enqueueSessionSync(payload: PendingSessionPayload): void {
   const existing = getSyncQueue().filter(
     (item) =>
       !(
+        (item.programKey || "transform8") === payload.programKey &&
         item.cycleNumber === payload.cycleNumber &&
         item.week === payload.week &&
         item.dayId === payload.dayId
@@ -178,6 +192,7 @@ export function saveGuestSession(payload: PendingSessionPayload): void {
   const existing = getGuestSessions().filter(
     (item) =>
       !(
+        (item.programKey || "transform8") === payload.programKey &&
         item.cycleNumber === payload.cycleNumber &&
         item.week === payload.week &&
         item.dayId === payload.dayId
@@ -215,4 +230,37 @@ export function saveLocalWeightUnit(unit: "kg" | "lbs"): void {
   } catch {
     // ignore
   }
+}
+
+export function loadGuestPrefs(): GuestTrainingPrefs {
+  const defaults: GuestTrainingPrefs = {
+    defaultMode: "home",
+    trainingGoal: "recomp",
+    experienceLevel: "beginner",
+    equipmentAccess: ["bodyweight", "dumbbell", "bench"],
+    excludedJoints: [],
+    activeProgramKey: "transform8",
+  };
+  const storage = safeStorage();
+  if (!storage) return defaults;
+  try {
+    const raw = storage.getItem(GUEST_PREFS_KEY);
+    if (!raw) return defaults;
+    return { ...defaults, ...JSON.parse(raw) };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveGuestPrefs(patch: Partial<GuestTrainingPrefs>): GuestTrainingPrefs {
+  const merged = { ...loadGuestPrefs(), ...patch };
+  const storage = safeStorage();
+  if (storage) {
+    try {
+      storage.setItem(GUEST_PREFS_KEY, JSON.stringify(merged));
+    } catch {
+      // ignore
+    }
+  }
+  return merged;
 }

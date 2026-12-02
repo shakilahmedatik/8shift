@@ -15,15 +15,19 @@ import {
   Moon,
   Utensils,
   Wheat,
+  Layers,
+  Sliders,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { getPhaseForWeek } from "@/lib/program-data";
 import { LandingPage } from "@/components/LandingPage";
+import { OnboardingWizard } from "@/components/OnboardingWizard";
 
 interface SessionSummary {
+  programKey?: string;
   cycleNumber?: number;
   week: number;
-  dayId: "A" | "B" | "C" | "D";
+  dayId: string;
   completed: boolean;
   sessionDate: string;
 }
@@ -38,23 +42,29 @@ export default function DashboardPage() {
     firebaseUser,
     authLoading,
     profile,
+    trainingPrefs,
     authFetch,
+    activeProgram,
     programDays,
     updateProfile,
   } = useApp();
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [alerts, setAlerts] = useState<TwoForTwoAlert[]>([]);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
   const isClient = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false
   );
 
+  const activeProgramKey = trainingPrefs.activeProgramKey || "transform8";
+
   useEffect(() => {
     if (!firebaseUser) return;
     let active = true;
-    authFetch("/api/sessions")
+    authFetch(`/api/sessions?programKey=${encodeURIComponent(activeProgramKey)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
@@ -65,35 +75,43 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [firebaseUser, authFetch]);
+  }, [firebaseUser, authFetch, activeProgramKey]);
+
+  const totalWeeks = activeProgram?.weeks || 8;
 
   const currentWeek = useMemo(() => {
     if (!profile?.startDate || !isClient) return 1;
     const start = new Date(profile.startDate + "T00:00:00");
     const diffDays = Math.floor((Date.now() - start.getTime()) / 86400000);
     const week = Math.floor(diffDays / 7) + 1;
-    return Math.max(1, Math.min(8, week));
-  }, [profile?.startDate, isClient]);
+    return Math.max(1, Math.min(totalWeeks, week));
+  }, [profile?.startDate, isClient, totalWeeks]);
 
   const phase = getPhaseForWeek(currentWeek);
   const mode = profile?.defaultMode || "home";
   const currentCycle = profile?.currentCycle || 1;
+  const isTransform8 = activeProgramKey.startsWith("transform8");
 
   const cycleSessions = sessions.filter(
-    (s) => (s.cycleNumber || 1) === currentCycle
+    (s) =>
+      (s.programKey || "transform8") === activeProgramKey &&
+      (s.cycleNumber || 1) === currentCycle
   );
   const completedCount = cycleSessions.filter((s) => s.completed).length;
-  const totalWorkouts = 32; // 8 weeks * 4 days
+  const totalWorkouts = totalWeeks * Math.max(1, programDays.length);
 
-  const nextDayId = useMemo<"A" | "B" | "C" | "D">(() => {
-    const order: ("A" | "B" | "C" | "D")[] = ["A", "B", "C", "D"];
+  const nextDayId = useMemo<string>(() => {
+    if (programDays.length === 0) return "A";
     const doneThisWeek = new Set(
       cycleSessions
         .filter((s) => s.week === currentWeek && s.completed)
         .map((s) => s.dayId)
     );
-    return order.find((d) => !doneThisWeek.has(d)) || "A";
-  }, [cycleSessions, currentWeek]);
+    return (
+      programDays.find((d) => !doneThisWeek.has(d.dayId))?.dayId ||
+      programDays[0].dayId
+    );
+  }, [cycleSessions, currentWeek, programDays]);
 
   const nextDay = programDays.find((d) => d.dayId === nextDayId);
 
@@ -112,20 +130,62 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
+      {/* First-Time Onboarding Prompt */}
+      {!profile?.onboardingCompleted && (
+        <section className="rounded-2xl border border-[#FF4D2D]/40 bg-[#FF4D2D]/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-black uppercase tracking-wider text-[#FF4D2D] flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5" />
+              Personalize Your Training Setup
+            </div>
+            <p className="text-xs text-zinc-200 mt-1">
+              Set your goal, training stage (Beginner → Advanced), available equipment, and joint protections for Smart Swaps &amp; track matching.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowOnboarding(true)}
+            className="px-4 py-2 rounded-xl bg-[#FF4D2D] hover:bg-[#ff6245] text-white text-xs font-black shrink-0"
+          >
+            Run 30-Sec Setup
+          </button>
+        </section>
+      )}
+
       {/* Hero Banner */}
       <section className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-gradient-to-br from-[#16161C] via-[#111116] to-[#1D1210] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-lime-400/15 text-lime-300 border border-lime-400/30">
-              <Sparkles className="w-3 h-3" />
-              {currentCycle > 1 ? `Cycle ${currentCycle} · ` : ""}Week {currentWeek} / 8 · {phase.code} · {phase.name}
-            </span>
-            <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">
-              8Shift{" "}
-              <span className="text-[#FF4D2D] font-extrabold text-lg sm:text-xl">
-                8-Week Body Transformation
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-lime-400/15 text-lime-300 border border-lime-400/30">
+                <Sparkles className="w-3 h-3" />
+                {currentCycle > 1 ? `Cycle ${currentCycle} · ` : ""}Week {currentWeek} /{" "}
+                {totalWeeks}
+                {isTransform8 ? ` · ${phase.code} · ${phase.name}` : ""}
               </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-zinc-800 text-zinc-300 capitalize">
+                {trainingPrefs.experienceLevel} · {activeProgram?.trackCategory || "training"}
+              </span>
+            </div>
+            <h1 className="mt-2 text-2xl sm:text-3xl font-black tracking-tight">
+              {activeProgram?.name || "TRANSFORM8 Classic"}
             </h1>
+            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
+              <Link
+                href="/programs"
+                className="text-[#FF4D2D] font-bold hover:underline inline-flex items-center gap-1"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                Switch Track / Custom Split
+              </Link>
+              <Link
+                href="/setup"
+                className="text-zinc-400 hover:text-white inline-flex items-center gap-1"
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                Equipment &amp; Joint Setup
+              </Link>
+            </div>
           </div>
 
           {/* Progress Pill */}
@@ -147,7 +207,9 @@ export default function DashboardPage() {
           <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
             <div className="text-[11px] text-zinc-400">Sets</div>
             <div className="text-base font-bold">
-              {currentWeek === 8 ? `${Math.ceil(phase.sets / 2)} (Taper)` : phase.sets}
+              {isTransform8 && currentWeek === 8
+                ? `${Math.ceil(phase.sets / 2)} (Taper)`
+                : phase.sets}
             </div>
           </div>
           <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
@@ -165,13 +227,15 @@ export default function DashboardPage() {
         </div>
 
         <p className="mt-3 text-xs text-zinc-300 leading-relaxed">
-          {phase.note}
+          {isTransform8
+            ? phase.note
+            : activeProgram?.description || phase.note}
         </p>
 
-        {currentWeek === 8 && (
+        {currentWeek >= totalWeeks && (
           <div className="mt-3 rounded-xl bg-lime-400/10 border border-lime-400/30 px-3 py-2 text-xs font-semibold text-lime-300 flex flex-wrap items-center justify-between gap-2">
             <span>
-              WEEK 8 TAPER: Half Volume + Retest —{" "}
+              FINAL WEEK ({totalWeeks}/{totalWeeks}): Taper &amp; Retest —{" "}
               <Link href="/progress" className="underline">
                 Open Retest Form
               </Link>
@@ -248,7 +312,11 @@ export default function DashboardPage() {
               </button>
 
               <Link
-                href={`/workout/${nextDay.dayId}?week=${currentWeek}&mode=${mode}`}
+                href={`/workout/${encodeURIComponent(
+                  nextDay.dayId
+                )}?week=${currentWeek}&mode=${mode}&programKey=${encodeURIComponent(
+                  activeProgramKey
+                )}`}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF4D2D] hover:bg-[#ff6245] text-white text-sm font-bold shadow-lg shadow-[#FF4D2D]/20 transition"
               >
                 <Play className="w-4 h-4 fill-current" />
@@ -259,17 +327,17 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {/* All 4 Training Days */}
+      {/* Training Days */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-            Week {currentWeek} Training Days
+            Week {currentWeek} Training Days ({programDays.length}-Day Split)
           </h3>
           <Link
             href="/calendar"
             className="text-xs font-semibold text-[#FF4D2D] hover:underline flex items-center gap-0.5"
           >
-            Full 8-Week Calendar
+            Full {totalWeeks}-Week Plan
             <ChevronRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -282,20 +350,26 @@ export default function DashboardPage() {
             return (
               <Link
                 key={day.dayId}
-                href={`/workout/${day.dayId}?week=${currentWeek}&mode=${mode}`}
+                href={`/workout/${encodeURIComponent(
+                  day.dayId
+                )}?week=${currentWeek}&mode=${mode}&programKey=${encodeURIComponent(
+                  activeProgramKey
+                )}`}
                 className="group rounded-2xl border border-zinc-800 bg-[#131318] hover:border-zinc-600 p-4 transition flex items-center justify-between gap-3"
               >
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-zinc-800 text-xs font-black text-white group-hover:bg-[#FF4D2D] transition">
+                    <span className="inline-flex px-2 h-6 items-center justify-center rounded-md bg-zinc-800 text-[11px] font-black text-white group-hover:bg-[#FF4D2D] transition shrink-0">
                       {day.dayId}
                     </span>
-                    <span className="font-bold text-sm">{day.title}</span>
+                    <span className="font-bold text-sm truncate">{day.title}</span>
                     {isDone && (
                       <CheckCircle2 className="w-4 h-4 text-lime-400 shrink-0" />
                     )}
                   </div>
-                  <p className="mt-1 text-xs text-zinc-400">{day.muscleFocus}</p>
+                  <p className="mt-1 text-xs text-zinc-400 truncate">
+                    {day.muscleFocus}
+                  </p>
                 </div>
                 <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:text-white transition shrink-0" />
               </Link>
@@ -304,10 +378,10 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Nutrition & Recovery Rules (All 4 Blueprint Rules) */}
+      {/* Nutrition & Recovery Rules */}
       <section className="rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-3">
         <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-          Nutrition & Recovery Rules
+          Nutrition &amp; Recovery Rules
         </h3>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
           <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
@@ -348,6 +422,16 @@ export default function DashboardPage() {
           </div>
         </div>
       </section>
+
+      {/* Onboarding Modal */}
+      {showOnboarding && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <OnboardingWizard
+            onComplete={() => setShowOnboarding(false)}
+            onClose={() => setShowOnboarding(false)}
+          />
+        </div>
+      )}
     </div>
   );
 }

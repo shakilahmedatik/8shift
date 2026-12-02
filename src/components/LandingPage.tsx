@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   Home as HomeIcon,
   Play,
+  Layers,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PHASES } from "@/lib/program-data";
@@ -87,6 +88,14 @@ export function LandingPage() {
               <LogIn className="w-4 h-4 text-[#FF4D2D]" />
               Sign In to Sync Cloud
             </button>
+
+            <Link
+              href="/programs"
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 text-sm font-bold transition"
+            >
+              <Layers className="w-4 h-4 text-lime-400" />
+              Explore 8 Tracks
+            </Link>
 
             <Link
               href="/leaderboard"

@@ -82,7 +82,7 @@ export function normalizeExerciseName(filenameOrName: string): {
 function inferEquipment(text: string): string[] {
   const eq = new Set<string>();
   if (/\b(barbell|ez bar|w bar|hex bar)\b/.test(text)) eq.add("barbell");
-  if (/\b(dumbbell|dumbbells|db)\b/.test(text)) eq.add("dumbbell");
+  if (/\b(dumbbell|dumbbells|db|arnold press)\b/.test(text)) eq.add("dumbbell");
   if (/\b(cable|crossover|pulldown|pushdown|face pull)\b/.test(text)) eq.add("cable");
   if (/\b(smith)\b/.test(text)) eq.add("smith-machine");
   if (/\b(machine|leg press|hack squat|pec deck|adductor|abductor|assisted)\b/.test(text))
@@ -91,7 +91,7 @@ function inferEquipment(text: string): string[] {
   if (/\b(band|banded)\b/.test(text)) eq.add("band");
   if (/\b(ball|medball|stability)\b/.test(text)) eq.add("ball");
   if (/\b(bench)\b/.test(text)) eq.add("bench");
-  if (/\b(pull[- ]?up|chin[- ]?up|hanging|parallel bar|dip)\b/.test(text))
+  if (/\b(pull[- ]?up|chin[- ]?up|hanging|parallel bar|bar dip|assisted dip)\b/.test(text))
     eq.add("pullup-bar");
   if (/\b(ab wheel|wheel)\b/.test(text)) eq.add("ab-wheel");
   if (/\b(plate)\b/.test(text)) eq.add("plate");

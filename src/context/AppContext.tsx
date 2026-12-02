@@ -26,17 +26,20 @@ import {
   clearGuestSessions,
   getGuestSessions,
   getSyncQueue,
+  loadGuestPrefs,
   loadLocalWeightUnit,
   MetricType,
   removeQueuedSession,
+  saveGuestPrefs,
   saveLocalWeightUnit,
 } from "@/lib/offline-store";
 import type { WeightUnit } from "@/lib/units";
+import type { ExperienceLevel, TrainingGoal } from "@/models/UserProfile";
 
 export interface ScheduleOverride {
   week: number;
   dayIndex: number;
-  slotType: "A" | "B" | "C" | "D" | "Walk" | "Mobility" | "ActiveRec" | "Rest";
+  slotType: string;
   completed?: boolean;
 }
 
@@ -51,9 +54,25 @@ export interface UserProfileData {
   defaultMode: "home" | "gym";
   weightUnit: WeightUnit;
   currentCycle: number;
+  trainingGoal: TrainingGoal;
+  experienceLevel: ExperienceLevel;
+  equipmentAccess: string[];
+  excludedJoints: string[];
+  activeProgramKey: string;
+  onboardingCompleted: boolean;
   showOnLeaderboard?: boolean;
   isBanned?: boolean;
   scheduleOverrides: ScheduleOverride[];
+}
+
+export interface TrainingPreferences {
+  defaultMode: "home" | "gym";
+  trainingGoal: TrainingGoal;
+  experienceLevel: ExperienceLevel;
+  equipmentAccess: string[];
+  excludedJoints: string[];
+  activeProgramKey: string;
+  onboardingCompleted: boolean;
 }
 
 export interface ProgramExerciseDTO {
@@ -61,6 +80,13 @@ export interface ProgramExerciseDTO {
   order: number;
   bodyPart: string;
   isFinisher: boolean;
+  supersetGroup?: string;
+  targetSets?: number;
+  targetReps?: string;
+  restSeconds?: number;
+  targetRpe?: string;
+  movementPattern?: string;
+  jointStress?: string[];
   homeName: string;
   homeAssetId?: string;
   homeAssetUrl?: string;
@@ -72,11 +98,24 @@ export interface ProgramExerciseDTO {
 }
 
 export interface ProgramDayDTO {
-  dayId: "A" | "B" | "C" | "D";
+  dayId: string;
   code: string;
   title: string;
   muscleFocus: string;
   exercises: ProgramExerciseDTO[];
+}
+
+export interface ProgramTemplateDTO {
+  key: string;
+  name: string;
+  description: string;
+  trackCategory: string;
+  difficulty: "beginner" | "intermediate" | "advanced";
+  weeks: number;
+  daysPerWeek: number;
+  isSystem: boolean;
+  ownerUid?: string;
+  days: ProgramDayDTO[];
 }
 
 interface AppContextValue {
@@ -84,6 +123,8 @@ interface AppContextValue {
   authLoading: boolean;
   isFirebaseConfigured: boolean;
   profile: UserProfileData | null;
+  trainingPrefs: TrainingPreferences;
+  updateTrainingPrefs: (patch: Partial<TrainingPreferences>) => Promise<void>;
   weightUnit: WeightUnit;
   setWeightUnit: (unit: WeightUnit) => Promise<void>;
   isOnline: boolean;
@@ -94,11 +135,12 @@ interface AppContextValue {
   logout: () => Promise<void>;
   authFetch: (url: string, init?: RequestInit) => Promise<Response>;
   updateProfile: (patch: Partial<UserProfileData>) => Promise<void>;
+  activeProgram: ProgramTemplateDTO | null;
   programDays: ProgramDayDTO[];
   phases: PhaseConfig[];
   warmup: WarmupCoolDownItem[];
   cooldown: WarmupCoolDownItem[];
-  refreshProgram: () => Promise<void>;
+  refreshProgram: (keyOverride?: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -118,8 +160,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     Boolean(isFirebaseConfigured && auth)
   );
   const [profile, setProfile] = useState<UserProfileData | null>(null);
+  const [guestPrefs, setGuestPrefs] = useState(() => loadGuestPrefs());
   const [localUnit, setLocalUnit] = useState<WeightUnit>(() => loadLocalWeightUnit());
-  const [programDays, setProgramDays] = useState<ProgramDayDTO[]>([]);
+  const [activeProgram, setActiveProgram] = useState<ProgramTemplateDTO | null>(null);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
 
   const isOnline = useSyncExternalStore(
@@ -128,36 +171,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => true
   );
 
+  const activeProgramKey =
+    profile?.activeProgramKey || guestPrefs.activeProgramKey || "transform8";
+
   const refreshPendingSync = useCallback(() => {
     setPendingSyncCount(getSyncQueue().length + getGuestSessions().length);
   }, []);
 
-  const refreshProgram = useCallback(async () => {
-    try {
-      const res = await fetch("/api/program");
-      if (res.ok) {
-        const data = await res.json();
-        setProgramDays(data.days || []);
+  const refreshProgram = useCallback(
+    async (keyOverride?: string) => {
+      const targetKey = keyOverride || activeProgramKey;
+      try {
+        const res = await fetch(`/api/program?key=${encodeURIComponent(targetKey)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.program) {
+            setActiveProgram(data.program);
+          } else if (data.days) {
+            setActiveProgram({
+              key: targetKey,
+              name: "TRANSFORM8 Classic",
+              description: "",
+              trackCategory: "transformation",
+              difficulty: "intermediate",
+              weeks: 8,
+              daysPerWeek: data.days.length,
+              isSystem: true,
+              days: data.days,
+            });
+          }
+        }
+      } catch (e) {
+        console.error("Failed to fetch program:", e);
       }
-    } catch (e) {
-      console.error("Failed to fetch program:", e);
-    }
-  }, []);
+    },
+    [activeProgramKey]
+  );
 
   useEffect(() => {
     let active = true;
-    fetch("/api/program")
+    fetch(`/api/program?key=${encodeURIComponent(activeProgramKey)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && data) {
-          setProgramDays(data.days || []);
+        if (!active || !data) return;
+        if (data.program) {
+          setActiveProgram(data.program);
         }
       })
       .catch((e) => console.error("Failed to fetch program:", e));
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeProgramKey]);
 
   const authFetch = useCallback(
     async (url: string, init?: RequestInit) => {
@@ -270,6 +335,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser, authFetch]
   );
 
+  const trainingPrefs: TrainingPreferences = {
+    defaultMode: profile?.defaultMode || guestPrefs.defaultMode || "home",
+    trainingGoal: (profile?.trainingGoal || guestPrefs.trainingGoal || "recomp") as TrainingGoal,
+    experienceLevel: (profile?.experienceLevel || guestPrefs.experienceLevel || "beginner") as ExperienceLevel,
+    equipmentAccess: profile?.equipmentAccess?.length
+      ? profile.equipmentAccess
+      : guestPrefs.equipmentAccess,
+    excludedJoints: profile?.excludedJoints ?? guestPrefs.excludedJoints,
+    activeProgramKey,
+    onboardingCompleted: Boolean(profile?.onboardingCompleted),
+  };
+
+  const updateTrainingPrefs = useCallback(
+    async (patch: Partial<TrainingPreferences>) => {
+      const updatedGuest = saveGuestPrefs(patch);
+      setGuestPrefs(updatedGuest);
+      if (firebaseUser) {
+        await updateProfile(patch);
+      }
+      if (patch.activeProgramKey) {
+        await refreshProgram(patch.activeProgramKey);
+      }
+    },
+    [firebaseUser, updateProfile, refreshProgram]
+  );
+
   const weightUnit: WeightUnit = profile?.weightUnit || localUnit;
 
   const setWeightUnit = useCallback(
@@ -299,6 +390,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authLoading,
         isFirebaseConfigured,
         profile,
+        trainingPrefs,
+        updateTrainingPrefs,
         weightUnit,
         setWeightUnit,
         isOnline,
@@ -309,7 +402,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logout,
         authFetch,
         updateProfile,
-        programDays,
+        activeProgram,
+        programDays: activeProgram?.days || [],
         phases: PHASES,
         warmup: WARMUP_ITEMS,
         cooldown: COOLDOWN_ITEMS,

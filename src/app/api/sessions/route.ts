@@ -46,9 +46,17 @@ export interface LastExerciseSnapshot {
 export async function GET(req: NextRequest) {
   try {
     const { uid } = await requireAuth(req);
-    const sessions = await WorkoutSessionLog.find({ uid })
+    const programKeyFilter = (req.nextUrl.searchParams.get("programKey") || "").trim();
+
+    const allSessions = await WorkoutSessionLog.find({ uid })
       .sort({ cycleNumber: 1, week: 1, sessionDate: 1, createdAt: 1 })
       .lean();
+
+    const sessions = programKeyFilter
+      ? allSessions.filter(
+          (s) => (s.programKey || "transform8") === programKeyFilter
+        )
+      : allSessions;
 
     const prs: Record<
       string,
@@ -63,7 +71,7 @@ export async function GET(req: NextRequest) {
     const twoForTwoHistory: Record<string, boolean[]> = {};
     const lastSnapshots: Record<string, LastExerciseSnapshot> = {};
 
-    for (const s of sessions) {
+    for (const s of allSessions) {
       if (!s.completed) continue;
       const targetMax = getPhaseMaxReps(s.phase);
       const cycleNum = s.cycleNumber || 1;
@@ -200,23 +208,33 @@ export async function POST(req: NextRequest) {
 
     const week = Number(body.week);
     const cycleNumber = Math.max(1, Number(body.cycleNumber) || 1);
+    const programKey = (typeof body.programKey === "string" && body.programKey.trim()) || "transform8";
     const phase = getPhaseForWeek(week).id;
-    const dayId = body.dayId;
+    const dayId = typeof body.dayId === "string" ? body.dayId.trim() : "";
 
-    if (!week || week < 1 || week > 8 || !["A", "B", "C", "D"].includes(dayId)) {
+    if (!week || week < 1 || week > 52 || !dayId) {
       return NextResponse.json({ error: "Invalid week or dayId" }, { status: 400 });
     }
 
     const filter =
-      cycleNumber === 1
-        ? { uid, week, dayId, $or: [{ cycleNumber: 1 }, { cycleNumber: { $exists: false } }] }
-        : { uid, cycleNumber, week, dayId };
+      programKey === "transform8" && cycleNumber === 1
+        ? {
+            uid,
+            week,
+            dayId,
+            $and: [
+              { $or: [{ programKey: "transform8" }, { programKey: { $exists: false } }] },
+              { $or: [{ cycleNumber: 1 }, { cycleNumber: { $exists: false } }] },
+            ],
+          }
+        : { uid, programKey, cycleNumber, week, dayId };
 
     const session = await WorkoutSessionLog.findOneAndUpdate(
       filter,
       {
         $set: {
           uid,
+          programKey,
           cycleNumber,
           clientSessionId: body.clientSessionId,
           week,

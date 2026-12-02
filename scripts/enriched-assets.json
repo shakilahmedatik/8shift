@@ -2212,7 +2212,7 @@
     ],
     "movementPattern": "core",
     "equipment": [
-      "pullup-bar"
+      "bodyweight"
     ],
     "difficulty": "beginner",
     "environment": "both",
@@ -2231,7 +2231,7 @@
       "abs",
       "gif",
       "core",
-      "pullup-bar",
+      "bodyweight",
       "beginner",
       "both"
     ],
@@ -2379,7 +2379,7 @@
     ],
     "movementPattern": "core",
     "equipment": [
-      "pullup-bar"
+      "bodyweight"
     ],
     "difficulty": "beginner",
     "environment": "both",
@@ -2398,7 +2398,7 @@
       "abs",
       "gif",
       "core",
-      "pullup-bar",
+      "bodyweight",
       "beginner",
       "both"
     ],
@@ -3103,8 +3103,7 @@
     ],
     "movementPattern": "push",
     "equipment": [
-      "bench",
-      "pullup-bar"
+      "bench"
     ],
     "difficulty": "intermediate",
     "environment": "both",
@@ -3125,7 +3124,6 @@
       "chest",
       "push",
       "bench",
-      "pullup-bar",
       "intermediate",
       "both"
     ],
@@ -25715,7 +25713,7 @@
     ],
     "movementPattern": "push",
     "equipment": [
-      "bodyweight"
+      "dumbbell"
     ],
     "difficulty": "intermediate",
     "environment": "both",
@@ -25731,7 +25729,7 @@
       "shoulders",
       "gif",
       "push",
-      "bodyweight",
+      "dumbbell",
       "intermediate",
       "both"
     ],
@@ -25756,7 +25754,7 @@
     ],
     "movementPattern": "push",
     "equipment": [
-      "bodyweight"
+      "dumbbell"
     ],
     "difficulty": "intermediate",
     "environment": "both",
@@ -25772,7 +25770,7 @@
       "shoulders",
       "gif",
       "push",
-      "bodyweight",
+      "dumbbell",
       "intermediate",
       "both"
     ],

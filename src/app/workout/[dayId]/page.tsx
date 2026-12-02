@@ -26,8 +26,10 @@ import {
   TrendingUp,
   CloudOff,
   LogIn,
+  ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
-import { useApp, ProgramExerciseDTO } from "@/context/AppContext";
+import { useApp, ProgramExerciseDTO, ProgramTemplateDTO } from "@/context/AppContext";
 import { getPhaseForWeek, RPE_SCALE } from "@/lib/program-data";
 import { MediaPreview } from "@/components/MediaPreview";
 import { ExerciseModal } from "@/components/ExerciseModal";
@@ -64,6 +66,9 @@ interface AssetOption {
   difficulty?: string;
   formCues?: string[];
   metricType?: MetricType;
+  matchReasons?: string[];
+  jointCaution?: string;
+  equipmentMatch?: boolean;
 }
 
 const SET_TYPE_ORDER: SetType[] = ["working", "warmup", "dropset", "amrap"];
@@ -108,16 +113,28 @@ function vibratePulse() {
 function createDefaultExerciseEntry(
   ex: ProgramExerciseDTO,
   mode: "home" | "gym",
-  targetSets: number,
+  phaseTargetSets: number,
   lastByExercise: Record<string, LastExerciseSnapshot>
 ): OfflineExerciseEntry {
   const metricType: MetricType =
     (mode === "gym" ? ex.gymMetricType : ex.homeMetricType) || "weight_reps";
   const last = lastByExercise[ex.exerciseId];
+  const setsCount = ex.targetSets && ex.targetSets > 0 ? ex.targetSets : phaseTargetSets;
+  const parsedTargetRep = ex.targetReps
+    ? parseInt(ex.targetReps, 10)
+    : NaN;
+  const fallbackReps =
+    metricType === "seconds"
+      ? 0
+      : Number.isFinite(parsedTargetRep) && parsedTargetRep > 0
+      ? parsedTargetRep
+      : 10;
   const defaultWeight = last?.suggestedWeightKg || 0;
-  const defaultReps = last?.suggestedReps || (metricType === "seconds" ? 0 : 10);
+  const defaultReps = last?.suggestedReps || fallbackReps;
   const defaultDur =
-    metricType === "seconds" ? Math.max(20, last?.topDurationSec || 30) : undefined;
+    metricType === "seconds"
+      ? Math.max(20, last?.topDurationSec || (Number.isFinite(parsedTargetRep) ? parsedTargetRep : 30))
+      : undefined;
 
   return {
     exerciseId: ex.exerciseId,
@@ -125,7 +142,7 @@ function createDefaultExerciseEntry(
     mode,
     metricType,
     assetUrl: mode === "gym" ? ex.gymAssetUrl : ex.homeAssetUrl,
-    sets: Array.from({ length: targetSets }, (_, i) => ({
+    sets: Array.from({ length: setsCount }, (_, i) => ({
       setNumber: i + 1,
       setType: "working",
       metricType,
@@ -142,27 +159,55 @@ function WorkoutPlayerInner() {
   const params = useParams<{ dayId: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const dayId = (params.dayId || "A").toUpperCase() as "A" | "B" | "C" | "D";
+  const dayId = decodeURIComponent(params.dayId || "A");
 
   const {
     firebaseUser,
     profile,
+    trainingPrefs,
     weightUnit,
     isOnline,
     refreshPendingSync,
     authFetch,
-    programDays,
+    activeProgram,
     warmup,
     cooldown,
     loginWithGoogle,
   } = useApp();
 
+  const programKey =
+    searchParams.get("programKey") ||
+    trainingPrefs.activeProgramKey ||
+    "transform8";
+
+  const [overrideProgram, setOverrideProgram] =
+    useState<ProgramTemplateDTO | null>(null);
+
+  useEffect(() => {
+    if (!programKey || activeProgram?.key === programKey) return;
+    let active = true;
+    fetch(`/api/program?key=${encodeURIComponent(programKey)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.program) setOverrideProgram(d.program);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [programKey, activeProgram?.key]);
+
+  const currentProgram =
+    activeProgram?.key === programKey ? activeProgram : overrideProgram || activeProgram;
+  const totalWeeks = currentProgram?.weeks || 8;
+  const isTransform8 = programKey.startsWith("transform8");
+
   const initialWeek = Math.max(
     1,
-    Math.min(8, Number(searchParams.get("week")) || 1)
+    Math.min(52, Number(searchParams.get("week")) || 1)
   );
   const initialMode =
-    searchParams.get("mode") === "gym" || profile?.defaultMode === "gym"
+    searchParams.get("mode") === "gym" || trainingPrefs.defaultMode === "gym"
       ? "gym"
       : "home";
   const cycleNumber = profile?.currentCycle || 1;
@@ -208,6 +253,8 @@ function WorkoutPlayerInner() {
 
   // Modals
   const [swapTargetIdx, setSwapTargetIdx] = useState<number | null>(null);
+  const [swapMode, setSwapMode] = useState<"smart" | "library">("smart");
+  const [jointSafeOnly, setJointSafeOnly] = useState(true);
   const [swapQuery, setSwapQuery] = useState("");
   const [swapAssets, setSwapAssets] = useState<AssetOption[]>([]);
   const [calcTarget, setCalcTarget] = useState<{
@@ -227,15 +274,19 @@ function WorkoutPlayerInner() {
   }, []);
 
   const phase = getPhaseForWeek(week);
-  const targetSets = week === 8 ? Math.ceil(phase.sets / 2) : phase.sets;
-  const dayTemplate = useMemo(
-    () => programDays.find((d) => d.dayId === dayId),
-    [programDays, dayId]
-  );
+  const targetSets = isTransform8 && week === 8 ? Math.ceil(phase.sets / 2) : phase.sets;
+  const dayTemplate = useMemo(() => {
+    const dayList = currentProgram?.days || [];
+    return (
+      dayList.find(
+        (d) => d.dayId.toLowerCase() === dayId.toLowerCase()
+      ) || dayList[0]
+    );
+  }, [currentProgram?.days, dayId]);
 
   const draftKey = useMemo(
-    () => makeDraftKey(scope, cycleNumber, week, dayId),
-    [scope, cycleNumber, week, dayId]
+    () => makeDraftKey(scope, programKey, cycleNumber, week, dayTemplate?.dayId || dayId),
+    [scope, programKey, cycleNumber, week, dayTemplate?.dayId, dayId]
   );
 
   const defaultExercises: OfflineExerciseEntry[] = dayTemplate
@@ -265,7 +316,7 @@ function WorkoutPlayerInner() {
 
     if (!firebaseUser) return () => { active = false; };
 
-    authFetch("/api/sessions")
+    authFetch(`/api/sessions?programKey=${encodeURIComponent(programKey)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
@@ -276,8 +327,11 @@ function WorkoutPlayerInner() {
         if (local && local.exercises?.length) return;
 
         const existing = (data.sessions || []).find(
-          (s: { cycleNumber?: number; week: number; dayId: string }) =>
-            (s.cycleNumber || 1) === cycleNumber && s.week === week && s.dayId === dayId
+          (s: { programKey?: string; cycleNumber?: number; week: number; dayId: string }) =>
+            (s.programKey || "transform8") === programKey &&
+            (s.cycleNumber || 1) === cycleNumber &&
+            s.week === week &&
+            s.dayId === (dayTemplate.dayId || dayId)
         );
         if (existing && existing.exercises?.length) {
           setExercisesOverride(
@@ -322,6 +376,7 @@ function WorkoutPlayerInner() {
   }, [
     dayTemplate,
     draftKey,
+    programKey,
     cycleNumber,
     week,
     dayId,
@@ -342,9 +397,10 @@ function WorkoutPlayerInner() {
     ) => {
       saveDraft({
         key: draftKey,
+        programKey,
         cycleNumber,
         week,
-        dayId,
+        dayId: dayTemplate?.dayId || dayId,
         mode: sessionMode,
         startedAt: startTimeRef.current || Date.now(),
         updatedAt: Date.now(),
@@ -361,7 +417,19 @@ function WorkoutPlayerInner() {
         })
       );
     },
-    [draftKey, cycleNumber, week, dayId, sessionMode, warmupDone, cooldownDone, sessionRpe, notes]
+    [
+      draftKey,
+      programKey,
+      cycleNumber,
+      week,
+      dayTemplate?.dayId,
+      dayId,
+      sessionMode,
+      warmupDone,
+      cooldownDone,
+      sessionRpe,
+      notes,
+    ]
   );
 
   // Timestamp-accurate rest timer (survives tab backgrounding)
@@ -433,22 +501,64 @@ function WorkoutPlayerInner() {
     }
   }
 
-  // Load assets for swap modal
+  // Load smart swaps or library assets for swap modal
   useEffect(() => {
     if (swapTargetIdx === null) return;
+    let active = true;
     const exDef = dayTemplate?.exercises[swapTargetIdx];
     const bp = exDef?.bodyPart || "";
-    const p = new URLSearchParams({ limit: "24" });
-    if (swapQuery.trim()) p.set("q", swapQuery.trim());
-    else if (bp) p.set("bodyPart", bp);
 
-    fetch(`/api/assets?${p.toString()}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.assets) setSwapAssets(d.assets);
-      })
-      .catch(() => {});
-  }, [swapTargetIdx, swapQuery, dayTemplate]);
+    if (swapMode === "smart") {
+      const p = new URLSearchParams();
+      if (bp) p.set("bodyPart", bp);
+      if (exDef?.movementPattern) p.set("movementPattern", exDef.movementPattern);
+      if (trainingPrefs.equipmentAccess.length > 0) {
+        p.set("equipment", trainingPrefs.equipmentAccess.join(","));
+      }
+      if (trainingPrefs.excludedJoints.length > 0) {
+        p.set("excludeJoints", trainingPrefs.excludedJoints.join(","));
+      }
+      p.set("stage", trainingPrefs.experienceLevel);
+      p.set("mode", sessionMode);
+      p.set("jointSafeOnly", String(jointSafeOnly));
+      if (swapQuery.trim()) p.set("q", swapQuery.trim());
+
+      fetch(`/api/assets/smart-swap?${p.toString()}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (active && d?.swaps) setSwapAssets(d.swaps);
+        })
+        .catch(() => {});
+    } else {
+      const p = new URLSearchParams({ limit: "24" });
+      if (swapQuery.trim()) p.set("q", swapQuery.trim());
+      else if (bp) p.set("bodyPart", bp);
+      if (jointSafeOnly && trainingPrefs.excludedJoints.length > 0) {
+        p.set("excludeJointStress", trainingPrefs.excludedJoints.join(","));
+      }
+
+      fetch(`/api/assets?${p.toString()}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (active && d?.assets) setSwapAssets(d.assets);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [
+    swapTargetIdx,
+    swapMode,
+    swapQuery,
+    jointSafeOnly,
+    dayTemplate,
+    trainingPrefs.equipmentAccess,
+    trainingPrefs.excludedJoints,
+    trainingPrefs.experienceLevel,
+    sessionMode,
+  ]);
 
   const startRest = useCallback((seconds: number, nowMs: number) => {
     setRestEndMs(nowMs + seconds * 1000);
@@ -600,11 +710,13 @@ function WorkoutPlayerInner() {
       1,
       Math.round((Date.now() - (startTimeRef.current || Date.now())) / 60000)
     );
+    const resolvedDayId = dayTemplate?.dayId || dayId;
     const payload: PendingSessionPayload = {
-      clientSessionId: `${scope}-c${cycleNumber}-w${week}-d${dayId}-${Date.now()}`,
+      clientSessionId: `${scope}-${programKey}-c${cycleNumber}-w${week}-d${resolvedDayId}-${Date.now()}`,
+      programKey,
       cycleNumber,
       week,
-      dayId,
+      dayId: resolvedDayId,
       mode: sessionMode,
       sessionDate: now.toISOString().slice(0, 10),
       startedAt: new Date(startTimeRef.current || Date.now()).toISOString(),
@@ -737,6 +849,37 @@ function WorkoutPlayerInner() {
             </div>
 
             <h3 className="font-extrabold text-base">{ex.exerciseName}</h3>
+
+            {/* Per-exercise prescription & Joint caution */}
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+              {(def?.targetReps || def?.restSeconds || def?.targetRpe) && (
+                <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold">
+                  Target: {def.targetSets || targetSets}×{def.targetReps || phase.reps} · Rest{" "}
+                  {def.restSeconds || phase.restSeconds}s · RPE {def.targetRpe || phase.rpe}
+                </span>
+              )}
+              {(def?.jointStress || []).some((j) =>
+                trainingPrefs.excludedJoints.includes(j)
+              ) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSwapMode("smart");
+                    setJointSafeOnly(true);
+                    setSwapQuery("");
+                    setSwapTargetIdx(exIdx);
+                  }}
+                  className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold inline-flex items-center gap-1"
+                >
+                  <ShieldAlert className="w-3 h-3" />
+                  Joint caution (
+                  {(def?.jointStress || [])
+                    .filter((j) => trainingPrefs.excludedJoints.includes(j))
+                    .join(", ")}
+                  ) — Tap for Safe Swap
+                </button>
+              )}
+            </div>
 
             {/* Previous session ghost summary & progression target */}
             {last && (
@@ -1098,10 +1241,12 @@ function WorkoutPlayerInner() {
     );
   }
 
-  const regularExercises = phase.hasSupersetLastTwo
+  const hasBlueprintSuperset =
+    isTransform8 && phase.hasSupersetLastTwo && exercisesState.length >= 6;
+  const regularExercises = hasBlueprintSuperset
     ? exercisesState.slice(0, 4)
     : exercisesState;
-  const supersetExercises = phase.hasSupersetLastTwo
+  const supersetExercises = hasBlueprintSuperset
     ? exercisesState.slice(4)
     : [];
 
@@ -1158,7 +1303,7 @@ function WorkoutPlayerInner() {
               onChange={(e) => setWeek(Number(e.target.value))}
               className="bg-zinc-900 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-xs font-bold"
             >
-              {Array.from({ length: 8 }, (_, i) => i + 1).map((w) => (
+              {Array.from({ length: totalWeeks }, (_, i) => i + 1).map((w) => (
                 <option key={w} value={w}>
                   Week {w}
                 </option>
@@ -1476,12 +1621,22 @@ function WorkoutPlayerInner() {
         </div>
       )}
 
-      {/* Swap Exercise Modal */}
+      {/* Smart Swap Modal */}
       {swapTargetIdx !== null && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#131318] p-4 max-h-[80vh] flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm">Swap Exercise from Library</h3>
+          <div className="w-full max-w-xl rounded-2xl border border-zinc-800 bg-[#131318] p-4 max-h-[85vh] flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black text-sm">Smart Exercise Swap</h3>
+                <p className="text-[11px] text-zinc-400">
+                  Ranked for your equipment ({trainingPrefs.equipmentAccess.length} items),{" "}
+                  <span className="capitalize">{trainingPrefs.experienceLevel}</span> stage
+                  {trainingPrefs.excludedJoints.length > 0
+                    ? ` & ${trainingPrefs.excludedJoints.join("/")} protection`
+                    : ""}
+                  .
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setSwapTargetIdx(null)}
@@ -1491,13 +1646,53 @@ function WorkoutPlayerInner() {
               </button>
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-0.5 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSwapMode("smart")}
+                  className={`px-3 py-1 rounded-lg transition ${
+                    swapMode === "smart"
+                      ? "bg-[#FF4D2D] text-white"
+                      : "text-zinc-400"
+                  }`}
+                >
+                  Smart Match
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSwapMode("library")}
+                  className={`px-3 py-1 rounded-lg transition ${
+                    swapMode === "library"
+                      ? "bg-[#FF4D2D] text-white"
+                      : "text-zinc-400"
+                  }`}
+                >
+                  All Library
+                </button>
+              </div>
+
+              {trainingPrefs.excludedJoints.length > 0 && (
+                <label className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={jointSafeOnly}
+                    onChange={(e) => setJointSafeOnly(e.target.checked)}
+                    className="accent-lime-400"
+                  />
+                  <ShieldCheck className="w-3.5 h-3.5 text-lime-400" />
+                  <span>Joint-Safe Only</span>
+                </label>
+              )}
+            </div>
+
             <div className="relative">
               <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={swapQuery}
                 onChange={(e) => setSwapQuery(e.target.value)}
-                placeholder="Search exercises (e.g. Squat, Push Up, Curl)..."
+                placeholder="Refine swap (e.g. Goblet, Cable, Machine)..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs"
               />
             </div>
@@ -1530,14 +1725,32 @@ function WorkoutPlayerInner() {
                     className="w-full h-24"
                   />
                   <div className="text-xs font-bold line-clamp-1">{a.name}</div>
-                  <div className="text-[10px] text-zinc-400">
-                    {a.primaryMuscle || a.bodyPart} · {a.format.toUpperCase()}
+                  <div className="text-[10px] text-zinc-400 truncate">
+                    {a.primaryMuscle || a.bodyPart}
+                    {a.equipment?.[0] ? ` · ${a.equipment[0]}` : ""}
                   </div>
+                  {a.matchReasons && a.matchReasons.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {a.matchReasons.map((r) => (
+                        <span
+                          key={r}
+                          className="px-1.5 py-0.5 rounded bg-lime-400/15 text-lime-300 text-[9px] font-semibold"
+                        >
+                          {r}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {a.jointCaution && (
+                    <div className="text-[9px] font-bold text-amber-300">
+                      {a.jointCaution}
+                    </div>
+                  )}
                 </button>
               ))}
               {swapAssets.length === 0 && (
                 <div className="col-span-2 py-8 text-center text-xs text-zinc-500">
-                  No matching exercises found.
+                  No matching swaps found. Try switching to All Library or clearing search.
                 </div>
               )}
             </div>

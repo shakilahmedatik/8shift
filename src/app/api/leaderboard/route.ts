@@ -32,7 +32,13 @@ export async function GET() {
       })
         .select("uid displayName photoURL defaultMode startDate")
         .lean(),
-      WorkoutSessionLog.find({ completed: true })
+      WorkoutSessionLog.find({
+        completed: true,
+        $or: [
+          { programKey: { $in: ["transform8", "transform8-beginner", "transform8-advanced"] } },
+          { programKey: { $exists: false } },
+        ],
+      })
         .select("uid week warmupCompleted cooldownCompleted exercises")
         .lean(),
       BenchmarkRetest.find({}).lean(),

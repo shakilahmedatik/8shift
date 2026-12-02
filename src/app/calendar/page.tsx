@@ -1,32 +1,67 @@
 "use client";
 
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { CheckCircle2, Calendar as CalendarIcon, ArrowLeftRight, AlertCircle } from "lucide-react";
 import { useApp, ScheduleOverride } from "@/context/AppContext";
-import { DEFAULT_WEEKLY_PATTERN, getPhaseForWeek, ScheduleSlotType } from "@/lib/program-data";
+import { DEFAULT_WEEKLY_PATTERN, getPhaseForWeek } from "@/lib/program-data";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 
 interface SessionSummary {
+  programKey?: string;
   cycleNumber?: number;
   week: number;
-  dayId: "A" | "B" | "C" | "D";
+  dayId: string;
   completed: boolean;
 }
 
-const SLOT_LABELS: Record<ScheduleSlotType | "Rest", { label: string; isWorkout: boolean }> = {
-  A: { label: "A · Push", isWorkout: true },
-  B: { label: "B · Legs", isWorkout: true },
-  C: { label: "C · Pull", isWorkout: true },
-  D: { label: "D · Core", isWorkout: true },
-  Walk: { label: "Walk", isWorkout: false },
-  Mobility: { label: "Mobility", isWorkout: false },
-  ActiveRec: { label: "Active Rec.", isWorkout: false },
-  Rest: { label: "Rest", isWorkout: false },
+const NON_WORKOUT_LABELS: Record<string, string> = {
+  Walk: "Walk",
+  Mobility: "Mobility",
+  ActiveRec: "Active Rec.",
+  Rest: "Rest",
 };
 
+function buildDefaultWeekSlots(dayIds: string[]): string[] {
+  if (
+    dayIds.length === 4 &&
+    dayIds[0] === "A" &&
+    dayIds[1] === "B" &&
+    dayIds[2] === "C" &&
+    dayIds[3] === "D"
+  ) {
+    return DEFAULT_WEEKLY_PATTERN.map((p) => p.type);
+  }
+  const restPool = ["Walk", "Mobility", "ActiveRec", "Rest"];
+  const slots: string[] = [];
+  // Spread training days evenly across 7 days
+  const trainingPositions = new Set<number>();
+  for (let i = 0; i < Math.min(7, dayIds.length); i++) {
+    trainingPositions.add(Math.floor((i * 7) / dayIds.length));
+  }
+  let dIdx = 0;
+  let rIdx = 0;
+  for (let i = 0; i < 7; i++) {
+    if (trainingPositions.has(i) && dIdx < dayIds.length) {
+      slots.push(dayIds[dIdx++]);
+    } else {
+      slots.push(restPool[rIdx % restPool.length]);
+      rIdx++;
+    }
+  }
+  return slots;
+}
+
 export default function CalendarPage() {
-  const { firebaseUser, profile, authFetch, updateProfile } = useApp();
+  const {
+    firebaseUser,
+    profile,
+    trainingPrefs,
+    activeProgram,
+    programDays,
+    authFetch,
+    updateProfile,
+  } = useApp();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [swapSource, setSwapSource] = useState<{ week: number; dayIndex: number } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -36,29 +71,52 @@ export default function CalendarPage() {
     () => false
   );
   const fallbackDate = isClient ? new Date().toISOString().slice(0, 10) : "2026-12-01";
+  const activeProgramKey = trainingPrefs.activeProgramKey || "transform8";
+  const totalWeeks = activeProgram?.weeks || 8;
 
   useEffect(() => {
     if (!firebaseUser) return;
-    authFetch("/api/sessions")
+    let active = true;
+    authFetch(`/api/sessions?programKey=${encodeURIComponent(activeProgramKey)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.sessions) setSessions(d.sessions);
+        if (active && d?.sessions) setSessions(d.sessions);
       })
       .catch(() => {});
-  }, [firebaseUser, authFetch]);
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser, authFetch, activeProgramKey]);
 
   const startDateStr = profile?.startDate || fallbackDate;
   const mode = profile?.defaultMode || "home";
   const currentCycle = profile?.currentCycle || 1;
   const cycleSessions = sessions.filter(
-    (s) => (s.cycleNumber || 1) === currentCycle
+    (s) =>
+      (s.programKey || "transform8") === activeProgramKey &&
+      (s.cycleNumber || 1) === currentCycle
   );
   const overrides = profile?.scheduleOverrides || [];
 
-  function getSlotFor(week: number, dayIndex: number): ScheduleSlotType | "Rest" {
+  const dayMap = useMemo(() => {
+    const map = new Map<string, { code: string; title: string }>();
+    for (const d of programDays) {
+      map.set(d.dayId, { code: d.code, title: d.title });
+    }
+    return map;
+  }, [programDays]);
+
+  const defaultWeekSlots = useMemo(
+    () => buildDefaultWeekSlots(programDays.map((d) => d.dayId)),
+    [programDays]
+  );
+
+  function getSlotFor(week: number, dayIndex: number): string {
     const ov = overrides.find((o) => o.week === week && o.dayIndex === dayIndex);
-    if (ov) return ov.slotType;
-    return DEFAULT_WEEKLY_PATTERN[dayIndex]?.type || "Rest";
+    if (ov && (dayMap.has(ov.slotType) || NON_WORKOUT_LABELS[ov.slotType])) {
+      return ov.slotType;
+    }
+    return defaultWeekSlots[dayIndex] || "Rest";
   }
 
   function formatDateOffset(week: number, dayIndex: number): string {
@@ -92,7 +150,7 @@ export default function CalendarPage() {
     const slotB = getSlotFor(targetWeek, targetDayIndex);
 
     const nextOverrides: ScheduleOverride[] = [...overrides];
-    const upsert = (dayIdx: number, slotType: ScheduleSlotType | "Rest") => {
+    const upsert = (dayIdx: number, slotType: string) => {
       const idx = nextOverrides.findIndex(
         (o) => o.week === targetWeek && o.dayIndex === dayIdx
       );
@@ -105,7 +163,7 @@ export default function CalendarPage() {
 
     const weekSlots = Array.from({ length: 7 }, (_, i) => {
       const ov = nextOverrides.find((o) => o.week === targetWeek && o.dayIndex === i);
-      return ov ? ov.slotType : DEFAULT_WEEKLY_PATTERN[i].type;
+      return ov ? ov.slotType : defaultWeekSlots[i] || "Rest";
     });
     const bIdx = weekSlots.indexOf("B");
     const dIdx = weekSlots.indexOf("D");
@@ -126,10 +184,10 @@ export default function CalendarPage() {
           <div>
             <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
               <CalendarIcon className="w-6 h-6 text-[#FF4D2D]" />
-              8-Week Blueprint Calendar
+              {activeProgram?.name || "8-Week Blueprint"} Calendar
             </h1>
             <p className="text-xs text-zinc-400 mt-1">
-              Missed a day? Never double up two workouts back-to-back. Keep 1 rest day after Day B (Legs).
+              Missed a day? Never double up heavy leg/compound sessions back-to-back. Tap swap to reschedule within any week.
             </p>
           </div>
 
@@ -165,7 +223,7 @@ export default function CalendarPage() {
         )}
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 8 }, (_, idx) => idx + 1).map((week) => {
+          {Array.from({ length: totalWeeks }, (_, idx) => idx + 1).map((week) => {
             const phase = getPhaseForWeek(week);
             return (
               <div
@@ -177,9 +235,11 @@ export default function CalendarPage() {
                     <span className="text-xs font-black uppercase tracking-wider text-zinc-200">
                       Week {week}
                     </span>
-                    <span className="ml-2 text-xs font-bold text-[#FF4D2D]">
-                      {phase.code} · {phase.name}
-                    </span>
+                    {activeProgramKey.startsWith("transform8") && (
+                      <span className="ml-2 text-xs font-bold text-[#FF4D2D]">
+                        {phase.code} · {phase.name}
+                      </span>
+                    )}
                   </div>
                   <span className="text-[11px] text-zinc-500">
                     {phase.sets}×{phase.reps}
@@ -187,11 +247,16 @@ export default function CalendarPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  {DEFAULT_WEEKLY_PATTERN.map((_, dayIndex) => {
+                  {Array.from({ length: 7 }, (_, dayIndex) => {
                     const slot = getSlotFor(week, dayIndex);
-                    const meta = SLOT_LABELS[slot];
+                    const workoutInfo = dayMap.get(slot);
+                    const isWorkout = Boolean(workoutInfo);
+                    const label = workoutInfo
+                      ? `${workoutInfo.code} · ${workoutInfo.title}`
+                      : NON_WORKOUT_LABELS[slot] || "Rest";
+
                     const isDone =
-                      meta.isWorkout &&
+                      isWorkout &&
                       cycleSessions.some(
                         (s) => s.week === week && s.dayId === slot && s.completed
                       );
@@ -204,7 +269,7 @@ export default function CalendarPage() {
                         className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs border transition ${
                           isSwapSelected
                             ? "border-[#FF4D2D] bg-[#FF4D2D]/15"
-                            : meta.isWorkout
+                            : isWorkout
                             ? "border-zinc-800 bg-zinc-900/90"
                             : "border-transparent bg-zinc-900/40 text-zinc-400"
                         }`}
@@ -213,15 +278,19 @@ export default function CalendarPage() {
                           <span className="text-[11px] text-zinc-500 w-11 shrink-0">
                             {formatDateOffset(week, dayIndex)}
                           </span>
-                          {meta.isWorkout ? (
+                          {isWorkout ? (
                             <Link
-                              href={`/workout/${slot}?week=${week}&mode=${mode}`}
+                              href={`/workout/${encodeURIComponent(
+                                slot
+                              )}?week=${week}&mode=${mode}&programKey=${encodeURIComponent(
+                                activeProgramKey
+                              )}`}
                               className="font-bold text-zinc-100 hover:text-[#FF4D2D] truncate"
                             >
-                              {meta.label}
+                              {label}
                             </Link>
                           ) : (
-                            <span className="truncate">{meta.label}</span>
+                            <span className="truncate">{label}</span>
                           )}
                         </div>
 

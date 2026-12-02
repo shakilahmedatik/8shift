@@ -28,6 +28,32 @@ export async function PATCH(req: NextRequest) {
     if (typeof body.currentCycle === "number" && body.currentCycle >= 1) {
       allowed.currentCycle = Math.floor(body.currentCycle);
     }
+    if (
+      ["recomp", "muscle", "strength", "fat_loss", "athletic", "mobility"].includes(
+        body.trainingGoal
+      )
+    ) {
+      allowed.trainingGoal = body.trainingGoal;
+    }
+    if (["beginner", "intermediate", "advanced"].includes(body.experienceLevel)) {
+      allowed.experienceLevel = body.experienceLevel;
+    }
+    if (Array.isArray(body.equipmentAccess)) {
+      allowed.equipmentAccess = body.equipmentAccess.filter(
+        (x: unknown) => typeof x === "string"
+      );
+    }
+    if (Array.isArray(body.excludedJoints)) {
+      allowed.excludedJoints = body.excludedJoints.filter(
+        (x: unknown) => typeof x === "string"
+      );
+    }
+    if (typeof body.activeProgramKey === "string" && body.activeProgramKey.trim()) {
+      allowed.activeProgramKey = body.activeProgramKey.trim();
+    }
+    if (typeof body.onboardingCompleted === "boolean") {
+      allowed.onboardingCompleted = body.onboardingCompleted;
+    }
     if (typeof body.showOnLeaderboard === "boolean") {
       allowed.showOnLeaderboard = body.showOnLeaderboard;
     }

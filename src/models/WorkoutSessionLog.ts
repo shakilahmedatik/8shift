@@ -29,11 +29,12 @@ export interface IExerciseSessionLog {
 export interface IWorkoutSessionLog {
   _id?: string;
   uid: string;
+  programKey: string;
   cycleNumber: number;
   clientSessionId?: string;
   week: number;
   phase: number;
-  dayId: "A" | "B" | "C" | "D";
+  dayId: string;
   mode: "home" | "gym";
   sessionDate: string; // YYYY-MM-DD
   startedAt?: Date;
@@ -93,11 +94,12 @@ const ExerciseSessionLogSchema = new Schema<IExerciseSessionLog>(
 const WorkoutSessionLogSchema = new Schema<IWorkoutSessionLog>(
   {
     uid: { type: String, required: true, index: true },
+    programKey: { type: String, default: "transform8", index: true },
     cycleNumber: { type: Number, default: 1, min: 1 },
     clientSessionId: { type: String },
-    week: { type: Number, required: true, min: 1, max: 8 },
+    week: { type: Number, required: true, min: 1, max: 52 },
     phase: { type: Number, required: true, min: 1, max: 4 },
-    dayId: { type: String, enum: ["A", "B", "C", "D"], required: true },
+    dayId: { type: String, required: true },
     mode: { type: String, enum: ["home", "gym"], default: "home" },
     sessionDate: { type: String, required: true },
     startedAt: { type: Date },
@@ -113,7 +115,7 @@ const WorkoutSessionLogSchema = new Schema<IWorkoutSessionLog>(
   { timestamps: true }
 );
 
-WorkoutSessionLogSchema.index({ uid: 1, cycleNumber: 1, week: 1, dayId: 1 });
+WorkoutSessionLogSchema.index({ uid: 1, programKey: 1, cycleNumber: 1, week: 1, dayId: 1 });
 
 export const WorkoutSessionLog: Model<IWorkoutSessionLog> =
   mongoose.models.WorkoutSessionLog ||

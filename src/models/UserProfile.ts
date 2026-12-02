@@ -1,9 +1,19 @@
 import mongoose, { Schema, Model } from "mongoose";
 
+export type TrainingGoal =
+  | "recomp"
+  | "muscle"
+  | "strength"
+  | "fat_loss"
+  | "athletic"
+  | "mobility";
+
+export type ExperienceLevel = "beginner" | "intermediate" | "advanced";
+
 export interface IScheduleOverride {
   week: number;
   dayIndex: number; // 0..6
-  slotType: "A" | "B" | "C" | "D" | "Walk" | "Mobility" | "ActiveRec" | "Rest";
+  slotType: string; // e.g. "A", "B", "D1", "Walk", "Mobility", "ActiveRec", "Rest"
   completed?: boolean;
 }
 
@@ -17,6 +27,12 @@ export interface IUserProfile {
   defaultMode: "home" | "gym";
   weightUnit: "kg" | "lbs";
   currentCycle: number;
+  trainingGoal: TrainingGoal;
+  experienceLevel: ExperienceLevel;
+  equipmentAccess: string[];
+  excludedJoints: string[];
+  activeProgramKey: string;
+  onboardingCompleted: boolean;
   showOnLeaderboard: boolean;
   isBanned: boolean;
   scheduleOverrides: IScheduleOverride[];
@@ -28,11 +44,7 @@ const ScheduleOverrideSchema = new Schema<IScheduleOverride>(
   {
     week: { type: Number, required: true },
     dayIndex: { type: Number, required: true },
-    slotType: {
-      type: String,
-      enum: ["A", "B", "C", "D", "Walk", "Mobility", "ActiveRec", "Rest"],
-      required: true,
-    },
+    slotType: { type: String, required: true },
     completed: { type: Boolean, default: false },
   },
   { _id: false }
@@ -52,6 +64,23 @@ const UserProfileSchema = new Schema<IUserProfile>(
     defaultMode: { type: String, enum: ["home", "gym"], default: "home" },
     weightUnit: { type: String, enum: ["kg", "lbs"], default: "kg" },
     currentCycle: { type: Number, default: 1, min: 1 },
+    trainingGoal: {
+      type: String,
+      enum: ["recomp", "muscle", "strength", "fat_loss", "athletic", "mobility"],
+      default: "recomp",
+    },
+    experienceLevel: {
+      type: String,
+      enum: ["beginner", "intermediate", "advanced"],
+      default: "beginner",
+    },
+    equipmentAccess: {
+      type: [String],
+      default: ["bodyweight", "dumbbell", "bench"],
+    },
+    excludedJoints: { type: [String], default: [] },
+    activeProgramKey: { type: String, default: "transform8" },
+    onboardingCompleted: { type: Boolean, default: false },
     showOnLeaderboard: { type: Boolean, default: true },
     isBanned: { type: Boolean, default: false },
     scheduleOverrides: { type: [ScheduleOverrideSchema], default: [] },
