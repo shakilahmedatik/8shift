@@ -6,13 +6,17 @@ import dotenv from "dotenv";
 import { connectDB } from "../src/lib/mongodb";
 import {
   ExerciseAsset,
+  AssetClipType,
   AssetDifficulty,
   AssetEnvironment,
   AssetFormat,
   AssetMetricType,
 } from "../src/models/ExerciseAsset";
 import {
+  canonicalizeExerciseSlug,
   enrichAssetDeterministically,
+  inferClipType,
+  inferProgressionLevel,
   isGenericNumberedName,
 } from "../src/lib/asset-taxonomy";
 
@@ -48,6 +52,8 @@ interface VisionClassification {
   movementPattern: string;
   equipment: string[];
   difficulty: AssetDifficulty;
+  progressionLevel?: number;
+  clipType?: AssetClipType;
   environment: AssetEnvironment;
   metricType: AssetMetricType;
   isUnilateral: boolean;
@@ -77,12 +83,16 @@ interface EnrichedRecord {
   url: string;
   publicId: string;
   name: string;
+  canonicalSlug: string;
   aliases: string[];
   primaryMuscle: string;
   secondaryMuscles: string[];
   movementPattern: string;
   equipment: string[];
   difficulty: AssetDifficulty;
+  progressionLevel: number;
+  clipType: AssetClipType;
+  isCanonicalPrimary: boolean;
   environment: AssetEnvironment;
   metricType: AssetMetricType;
   isUnilateral: boolean;
@@ -183,6 +193,8 @@ Respond ONLY with strict JSON matching this schema:
   "movementPattern": "One of: push, pull, squat, hinge, lunge, carry, core, cardio, mobility, isolation",
   "equipment": ["subset of: bodyweight, dumbbell, barbell, cable, machine, kettlebell, band, smith-machine, bench, pullup-bar, ab-wheel, ball, plate"],
   "difficulty": "beginner | intermediate | advanced",
+  "progressionLevel": 1 to 5 (1=easiest regression, 5=advanced variation),
+  "clipType": "single | circuit | mobility_flow | exclude",
   "environment": "home | gym | both",
   "metricType": "weight_reps | reps | seconds | distance",
   "isUnilateral": true or false,
@@ -326,7 +338,8 @@ async function main() {
     const ai = visionCache[f.key] || (f.duplicateOf ? visionCache[f.duplicateOf] : undefined);
 
     const name = ai?.name?.trim() || det.cleanName;
-    const bodyPart = ai?.bodyPart?.trim() || f.bodyPart;
+    const canonicalSlug = canonicalizeExerciseSlug(name);
+    const bodyPart = ai?.bodyPart?.trim() || det.correctedBodyPart || f.bodyPart;
     const primaryMuscle = ai?.primaryMuscle || det.primaryMuscle;
     const secondaryMuscles = ai?.secondaryMuscles?.length
       ? ai.secondaryMuscles
@@ -334,6 +347,12 @@ async function main() {
     const movementPattern = ai?.movementPattern || det.movementPattern;
     const equipment = ai?.equipment?.length ? ai.equipment : det.equipment;
     const difficulty = ai?.difficulty || det.difficulty;
+    const progressionLevel =
+      typeof ai?.progressionLevel === "number"
+        ? ai.progressionLevel
+        : inferProgressionLevel(name, difficulty, equipment);
+    const clipType: AssetClipType =
+      ai?.clipType || inferClipType(name, movementPattern);
     const environment = ai?.environment || det.environment;
     const metricType = ai?.metricType || det.metricType;
     const isUnilateral =
@@ -364,12 +383,16 @@ async function main() {
       publicId:
         manifestEntry?.publicId || `transform8/${f.bodyPart.toLowerCase()}/${slug}-${format}`,
       name,
+      canonicalSlug,
       aliases: det.aliases,
       primaryMuscle,
       secondaryMuscles,
       movementPattern,
       equipment,
       difficulty,
+      progressionLevel,
+      clipType,
+      isCanonicalPrimary: false,
       environment,
       metricType,
       isUnilateral,
@@ -380,6 +403,7 @@ async function main() {
           ...det.tags,
           primaryMuscle.toLowerCase(),
           movementPattern,
+          clipType,
           ...equipment,
           difficulty,
           environment,
@@ -391,9 +415,35 @@ async function main() {
     });
   }
 
+  // Pick one canonical primary demo per canonicalSlug (prefer non-duplicate, non-excluded, mp4 > gif)
+  const bestBySlug = new Map<string, { idx: number; score: number }>();
+  const formatScore: Record<AssetFormat, number> = {
+    mp4: 400,
+    gif: 200,
+    png: 100,
+    jpg: 100,
+    other: 50,
+  };
+  records.forEach((rec, idx) => {
+    if (rec.duplicateOf || rec.clipType === "exclude") return;
+    const score =
+      formatScore[rec.format] +
+      (rec.clipType === "single" ? 100 : 0) +
+      (rec.aiTagged ? 50 : 0) +
+      (rec.url ? 25 : 0) +
+      Math.min(20, Math.floor(rec.bytes / 100_000));
+    const cur = bestBySlug.get(rec.canonicalSlug);
+    if (!cur || score > cur.score) {
+      bestBySlug.set(rec.canonicalSlug, { idx, score });
+    }
+  });
+  for (const { idx } of bestBySlug.values()) {
+    records[idx].isCanonicalPrimary = true;
+  }
+
   fs.writeFileSync(ENRICHED_OUTPUT_PATH, JSON.stringify(records, null, 2));
   console.log(
-    `Enriched catalog written (${records.length} total | ${uniqueFiles.length} unique | aiTagged=${aiTaggedCount} | uniqueNeedsVision=${needsReviewCount}) -> scripts/enriched-assets.json`
+    `Enriched catalog written (${records.length} total | ${uniqueFiles.length} unique | ${bestBySlug.size} canonical exercises | aiTagged=${aiTaggedCount} | uniqueNeedsVision=${needsReviewCount}) -> scripts/enriched-assets.json`
   );
 
   // 4. Optional MongoDB sync
@@ -407,6 +457,7 @@ async function main() {
         {
           $set: {
             name: r.name,
+            canonicalSlug: r.canonicalSlug,
             filename: r.filename,
             aliases: r.aliases,
             bodyPart: r.bodyPart,
@@ -415,6 +466,9 @@ async function main() {
             movementPattern: r.movementPattern,
             equipment: r.equipment,
             difficulty: r.difficulty,
+            progressionLevel: r.progressionLevel,
+            clipType: r.clipType,
+            isCanonicalPrimary: r.isCanonicalPrimary,
             environment: r.environment,
             metricType: r.metricType,
             isUnilateral: r.isUnilateral,

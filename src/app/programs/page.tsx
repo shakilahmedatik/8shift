@@ -13,6 +13,7 @@ import {
   Trash2,
   Play,
   Sliders,
+  Zap,
 } from "lucide-react";
 import { useApp, ProgramTemplateDTO } from "@/context/AppContext";
 import { recommendProgramKey } from "@/lib/program-catalog";
@@ -24,6 +25,7 @@ const CATEGORIES = [
   { id: "strength", label: "Strength" },
   { id: "calisthenics", label: "Calisthenics" },
   { id: "conditioning", label: "Conditioning" },
+  { id: "mobility", label: "Mobility" },
   { id: "custom", label: "My Custom" },
 ];
 
@@ -34,6 +36,7 @@ export default function ProgramsCatalogPage() {
     authFetch,
     trainingPrefs,
     updateTrainingPrefs,
+    loginWithGoogle,
   } = useApp();
 
   const [programs, setPrograms] = useState<ProgramTemplateDTO[]>([]);
@@ -41,6 +44,7 @@ export default function ProgramsCatalogPage() {
   const [category, setCategory] = useState("all");
   const [difficulty, setDifficulty] = useState("all");
   const [activatingKey, setActivatingKey] = useState<string | null>(null);
+  const [cloningKey, setCloningKey] = useState<string | null>(null);
 
   const scopeKey = firebaseUser?.uid || "guest";
   const loading = loadedScope !== scopeKey;
@@ -89,6 +93,33 @@ export default function ProgramsCatalogPage() {
     }
   }
 
+  async function handleQuickClone(prog: ProgramTemplateDTO) {
+    if (!firebaseUser) {
+      await loginWithGoogle();
+      return;
+    }
+    setCloningKey(prog.key);
+    try {
+      const res = await authFetch("/api/programs", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `${prog.name} (Clone)`,
+          description: prog.description,
+          difficulty: prog.difficulty,
+          weeks: prog.weeks,
+          forkFromKey: prog.key,
+          trackCategory: "custom",
+        }),
+      });
+      if (res.ok) {
+        await loadPrograms();
+        setCategory("custom");
+      }
+    } finally {
+      setCloningKey(null);
+    }
+  }
+
   async function handleDeleteCustom(key: string) {
     if (!window.confirm("Delete this custom program?")) return;
     const res = await authFetch(`/api/programs/${encodeURIComponent(key)}`, {
@@ -125,6 +156,13 @@ export default function ProgramsCatalogPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/generate"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#FF4D2D]/40 bg-[#FF4D2D]/15 hover:bg-[#FF4D2D]/25 text-xs font-bold text-[#FF4D2D]"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            Express Workout
+          </Link>
           <Link
             href="/setup"
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-xs font-bold"
@@ -267,12 +305,22 @@ export default function ProgramsCatalogPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-800/80">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={cloningKey === prog.key}
+                      onClick={() => handleQuickClone(prog)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-lime-400/50 text-xs font-bold disabled:opacity-50"
+                      title="One-click clone to My Custom splits"
+                    >
+                      <Copy className="w-3 h-3 text-lime-400" />
+                      {cloningKey === prog.key ? "Cloning..." : "1-Click Clone"}
+                    </button>
+
                     <Link
                       href={`/programs/builder?fork=${encodeURIComponent(prog.key)}`}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:border-zinc-500 text-xs font-bold"
                     >
-                      <Copy className="w-3 h-3" />
                       Fork &amp; Customize
                     </Link>
 

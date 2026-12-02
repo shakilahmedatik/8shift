@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Search, Library as LibraryIcon, Maximize2 } from "lucide-react";
+import { Search, Library as LibraryIcon, Maximize2, Layers } from "lucide-react";
 import { MediaPreview } from "@/components/MediaPreview";
-import { ExerciseModal } from "@/components/ExerciseModal";
+import { ExerciseModal, ModalVariantOption } from "@/components/ExerciseModal";
 
 interface AssetItem {
   _id: string;
@@ -17,7 +17,10 @@ interface AssetItem {
   equipment?: string[];
   difficulty?: "beginner" | "intermediate" | "advanced";
   environment?: "home" | "gym" | "both";
+  jointStress?: string[];
   formCues?: string[];
+  clipType?: string;
+  variants?: ModalVariantOption[];
 }
 
 const BODY_PARTS = [
@@ -28,18 +31,26 @@ const BODY_PARTS = [
   "Arms",
   "Legs",
   "Abs",
-  "Uncertain",
+];
+
+const CLIP_TABS = [
+  { id: "single", label: "Single Exercises" },
+  { id: "circuit", label: "Circuits & Finishers" },
+  { id: "mobility_flow", label: "Mobility Flows" },
 ];
 
 export default function LibraryPage() {
   const [q, setQ] = useState("");
   const [bodyPart, setBodyPart] = useState("All");
+  const [clipType, setClipType] = useState("single");
+  const [movementPattern, setMovementPattern] = useState("all");
   const [format, setFormat] = useState("all");
   const [equipment, setEquipment] = useState("all");
   const [difficulty, setDifficulty] = useState("all");
   const [page, setPage] = useState(1);
   const [assets, setAssets] = useState<AssetItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [ungroupedTotal, setUngroupedTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<AssetItem | null>(null);
@@ -47,9 +58,12 @@ export default function LibraryPage() {
   const requestParams = new URLSearchParams({
     page: String(page),
     limit: "24",
+    grouped: "true",
+    clipType,
   });
   if (q.trim()) requestParams.set("q", q.trim());
   if (bodyPart !== "All") requestParams.set("bodyPart", bodyPart);
+  if (movementPattern !== "all") requestParams.set("movementPattern", movementPattern);
   if (format !== "all") requestParams.set("format", format);
   if (equipment !== "all") requestParams.set("equipment", equipment);
   if (difficulty !== "all") requestParams.set("difficulty", difficulty);
@@ -64,6 +78,7 @@ export default function LibraryPage() {
         if (!active || !d) return;
         setAssets(d.assets || []);
         setTotal(d.total || 0);
+        setUngroupedTotal(d.ungroupedTotal || d.total || 0);
         setTotalPages(d.totalPages || 1);
       })
       .finally(() => {
@@ -77,13 +92,41 @@ export default function LibraryPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
-          <LibraryIcon className="w-6 h-6 text-[#FF4D2D]" />
-          Exercise Media Library
-        </h1>
+        <div>
+          <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
+            <LibraryIcon className="w-6 h-6 text-[#FF4D2D]" />
+            Exercise Media Library
+          </h1>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Canonical exercises grouped with multi-angle HD video &amp; GIF demos, cues, and equipment tags.
+          </p>
+        </div>
         <span className="text-xs text-zinc-400 font-semibold">
-          {total} assets
+          {total} exercises{ungroupedTotal > total ? ` (${ungroupedTotal} clips)` : ""}
         </span>
+      </div>
+
+      {/* Clip Type Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl border border-zinc-800 bg-[#131318] p-1 gap-1">
+          {CLIP_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setClipType(t.id);
+                setPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                clipType === t.id
+                  ? "bg-[#FF4D2D] text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Filters */}
@@ -102,6 +145,26 @@ export default function LibraryPage() {
               className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#131318] border border-zinc-800 text-xs text-white"
             />
           </div>
+          <select
+            value={movementPattern}
+            onChange={(e) => {
+              setMovementPattern(e.target.value);
+              setPage(1);
+            }}
+            className="rounded-xl bg-[#131318] border border-zinc-800 px-3 py-2 text-xs font-bold"
+          >
+            <option value="all">All Patterns</option>
+            <option value="push">Push</option>
+            <option value="pull">Pull</option>
+            <option value="squat">Squat</option>
+            <option value="hinge">Hinge</option>
+            <option value="lunge">Lunge</option>
+            <option value="core">Core</option>
+            <option value="carry">Carry</option>
+            <option value="cardio">Cardio</option>
+            <option value="isolation">Isolation</option>
+            <option value="mobility">Mobility</option>
+          </select>
           <select
             value={equipment}
             onChange={(e) => {
@@ -180,42 +243,52 @@ export default function LibraryPage() {
         </div>
       ) : assets.length === 0 ? (
         <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center text-xs text-zinc-400">
-          No media assets found. Run <code className="text-zinc-200">npm run upload:cloudinary</code> in <code className="text-zinc-200">web/</code> or add external Cloudinary URLs in Admin.
+          No media assets match these filters. Try resetting filters or run{" "}
+          <code className="text-zinc-200">npm run enrich:assets -- --sync-db</code>.
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-          {assets.map((a) => (
-            <button
-              key={a._id}
-              type="button"
-              onClick={() => setSelectedAsset(a)}
-              className="group text-left rounded-2xl border border-zinc-800 bg-[#131318] hover:border-[#FF4D2D] p-2.5 space-y-2 transition relative"
-            >
-              <div className="relative">
-                <MediaPreview
-                  url={a.url}
-                  alt={a.name}
-                  mode="poster-hover"
-                  className="w-full h-36"
-                />
-                <span className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-white opacity-80 group-hover:opacity-100">
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </span>
-              </div>
-              <div>
-                <div className="text-xs font-bold line-clamp-1">{a.name}</div>
-                <div className="text-[10px] text-zinc-400 flex items-center justify-between mt-0.5">
-                  <span className="truncate">
-                    {a.primaryMuscle || a.bodyPart}
-                    {a.equipment?.[0] ? ` · ${a.equipment[0]}` : ""}
-                  </span>
-                  <span className="uppercase font-bold text-[#FF4D2D] shrink-0 ml-1">
-                    {a.format}
+          {assets.map((a) => {
+            const variantCount = a.variants?.length || 1;
+            return (
+              <button
+                key={a._id}
+                type="button"
+                onClick={() => setSelectedAsset(a)}
+                className="group text-left rounded-2xl border border-zinc-800 bg-[#131318] hover:border-[#FF4D2D] p-2.5 space-y-2 transition relative"
+              >
+                <div className="relative">
+                  <MediaPreview
+                    url={a.url}
+                    alt={a.name}
+                    mode="poster-hover"
+                    className="w-full h-36"
+                  />
+                  {variantCount > 1 && (
+                    <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 text-lime-300 text-[10px] font-bold inline-flex items-center gap-1">
+                      <Layers className="w-3 h-3" />
+                      {variantCount} demos
+                    </span>
+                  )}
+                  <span className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-white opacity-80 group-hover:opacity-100">
+                    <Maximize2 className="w-3.5 h-3.5" />
                   </span>
                 </div>
-              </div>
-            </button>
-          ))}
+                <div>
+                  <div className="text-xs font-bold line-clamp-1">{a.name}</div>
+                  <div className="text-[10px] text-zinc-400 flex items-center justify-between mt-0.5">
+                    <span className="truncate">
+                      {a.primaryMuscle || a.bodyPart}
+                      {a.equipment?.[0] ? ` · ${a.equipment[0]}` : ""}
+                    </span>
+                    <span className="uppercase font-bold text-[#FF4D2D] shrink-0 ml-1">
+                      {a.format}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -250,9 +323,13 @@ export default function LibraryPage() {
         bodyPart={selectedAsset?.bodyPart}
         format={selectedAsset?.format}
         primaryMuscle={selectedAsset?.primaryMuscle}
+        secondaryMuscles={selectedAsset?.secondaryMuscles}
+        movementPattern={selectedAsset?.movementPattern}
         equipment={selectedAsset?.equipment}
         difficulty={selectedAsset?.difficulty}
+        jointStress={selectedAsset?.jointStress}
         formCues={selectedAsset?.formCues}
+        variants={selectedAsset?.variants}
       />
     </div>
   );

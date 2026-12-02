@@ -57,6 +57,19 @@ export async function PATCH(
     if (["beginner", "intermediate", "advanced"].includes(body.difficulty)) {
       updates.difficulty = body.difficulty;
     }
+    if (
+      [
+        "transformation",
+        "hypertrophy",
+        "strength",
+        "calisthenics",
+        "conditioning",
+        "mobility",
+        "custom",
+      ].includes(body.trackCategory)
+    ) {
+      updates.trackCategory = body.trackCategory;
+    }
     if (typeof body.weeks === "number" && body.weeks >= 1 && body.weeks <= 52) {
       updates.weeks = Math.floor(body.weeks);
     }

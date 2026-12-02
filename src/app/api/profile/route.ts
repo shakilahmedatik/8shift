@@ -38,6 +38,12 @@ export async function PATCH(req: NextRequest) {
     if (["beginner", "intermediate", "advanced"].includes(body.experienceLevel)) {
       allowed.experienceLevel = body.experienceLevel;
     }
+    if (typeof body.daysPerWeek === "number" && body.daysPerWeek >= 2 && body.daysPerWeek <= 7) {
+      allowed.daysPerWeek = Math.floor(body.daysPerWeek);
+    }
+    if (typeof body.sessionMinutes === "number" && body.sessionMinutes >= 15 && body.sessionMinutes <= 120) {
+      allowed.sessionMinutes = Math.floor(body.sessionMinutes);
+    }
     if (Array.isArray(body.equipmentAccess)) {
       allowed.equipmentAccess = body.equipmentAccess.filter(
         (x: unknown) => typeof x === "string"

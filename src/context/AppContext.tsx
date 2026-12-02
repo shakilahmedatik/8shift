@@ -24,14 +24,18 @@ import {
 } from "@/lib/program-data";
 import {
   clearGuestSessions,
+  DEFAULT_GUEST_PREFS,
   getGuestSessions,
+  getPendingSyncCount,
   getSyncQueue,
   loadGuestPrefs,
   loadLocalWeightUnit,
   MetricType,
+  notifyOfflineStore,
   removeQueuedSession,
   saveGuestPrefs,
   saveLocalWeightUnit,
+  subscribeOfflineStore,
 } from "@/lib/offline-store";
 import type { WeightUnit } from "@/lib/units";
 import type { ExperienceLevel, TrainingGoal } from "@/models/UserProfile";
@@ -56,6 +60,8 @@ export interface UserProfileData {
   currentCycle: number;
   trainingGoal: TrainingGoal;
   experienceLevel: ExperienceLevel;
+  daysPerWeek?: number;
+  sessionMinutes?: number;
   equipmentAccess: string[];
   excludedJoints: string[];
   activeProgramKey: string;
@@ -69,6 +75,8 @@ export interface TrainingPreferences {
   defaultMode: "home" | "gym";
   trainingGoal: TrainingGoal;
   experienceLevel: ExperienceLevel;
+  daysPerWeek: number;
+  sessionMinutes: number;
   equipmentAccess: string[];
   excludedJoints: string[];
   activeProgramKey: string;
@@ -156,14 +164,30 @@ function subscribeOnline(cb: () => void) {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(() =>
-    Boolean(isFirebaseConfigured && auth)
-  );
+  const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseConfigured);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
-  const [guestPrefs, setGuestPrefs] = useState(() => loadGuestPrefs());
-  const [localUnit, setLocalUnit] = useState<WeightUnit>(() => loadLocalWeightUnit());
   const [activeProgram, setActiveProgram] = useState<ProgramTemplateDTO | null>(null);
-  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+
+  const isClient = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  const guestPrefs = useSyncExternalStore(
+    subscribeOfflineStore,
+    loadGuestPrefs,
+    () => DEFAULT_GUEST_PREFS
+  );
+  const localUnit = useSyncExternalStore(
+    subscribeOfflineStore,
+    loadLocalWeightUnit,
+    () => "kg" as WeightUnit
+  );
+  const pendingSyncCount = useSyncExternalStore(
+    subscribeOfflineStore,
+    getPendingSyncCount,
+    () => 0
+  );
 
   const isOnline = useSyncExternalStore(
     subscribeOnline,
@@ -175,7 +199,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     profile?.activeProgramKey || guestPrefs.activeProgramKey || "transform8";
 
   const refreshPendingSync = useCallback(() => {
-    setPendingSyncCount(getSyncQueue().length + getGuestSessions().length);
+    notifyOfflineStore();
   }, []);
 
   const refreshProgram = useCallback(
@@ -209,8 +233,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
+    if (!isClient) return;
     let active = true;
-    fetch(`/api/program?key=${encodeURIComponent(activeProgramKey)}`)
+    const controller = new AbortController();
+    fetch(`/api/program?key=${encodeURIComponent(activeProgramKey)}`, {
+      signal: controller.signal,
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active || !data) return;
@@ -218,11 +246,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setActiveProgram(data.program);
         }
       })
-      .catch((e) => console.error("Failed to fetch program:", e));
+      .catch((e: unknown) => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        console.error("Failed to fetch program:", e);
+      });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [activeProgramKey]);
+  }, [activeProgramKey, isClient]);
 
   const authFetch = useCallback(
     async (url: string, init?: RequestInit) => {
@@ -277,7 +309,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [firebaseUser, authFetch, refreshPendingSync]);
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
+    if (!isFirebaseConfigured) return;
+    if (!auth) {
+      Promise.resolve().then(() => setAuthLoading(false));
       return;
     }
 
@@ -293,7 +327,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const data = await res.json();
             setProfile(data.user);
             if (data.user?.weightUnit === "kg" || data.user?.weightUnit === "lbs") {
-              setLocalUnit(data.user.weightUnit);
               saveLocalWeightUnit(data.user.weightUnit);
             }
           }
@@ -339,6 +372,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     defaultMode: profile?.defaultMode || guestPrefs.defaultMode || "home",
     trainingGoal: (profile?.trainingGoal || guestPrefs.trainingGoal || "recomp") as TrainingGoal,
     experienceLevel: (profile?.experienceLevel || guestPrefs.experienceLevel || "beginner") as ExperienceLevel,
+    daysPerWeek: profile?.daysPerWeek || guestPrefs.daysPerWeek || 4,
+    sessionMinutes: profile?.sessionMinutes || guestPrefs.sessionMinutes || 45,
     equipmentAccess: profile?.equipmentAccess?.length
       ? profile.equipmentAccess
       : guestPrefs.equipmentAccess,
@@ -349,8 +384,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateTrainingPrefs = useCallback(
     async (patch: Partial<TrainingPreferences>) => {
-      const updatedGuest = saveGuestPrefs(patch);
-      setGuestPrefs(updatedGuest);
+      saveGuestPrefs(patch);
       if (firebaseUser) {
         await updateProfile(patch);
       }
@@ -365,7 +399,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setWeightUnit = useCallback(
     async (unit: WeightUnit) => {
-      setLocalUnit(unit);
       saveLocalWeightUnit(unit);
       if (firebaseUser) {
         await updateProfile({ weightUnit: unit });

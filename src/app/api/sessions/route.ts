@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/firebase-admin";
 import { handleApiError } from "@/lib/api-utils";
 import { WorkoutSessionLog, ISetLog } from "@/models/WorkoutSessionLog";
+import { ProgramTemplate } from "@/models/ProgramTemplate";
 import { getPhaseForWeek } from "@/lib/program-data";
+import { estimateOneRepMax } from "@/lib/units";
 
 function getPhaseMaxReps(phase: number): number {
   switch (phase) {
@@ -18,6 +20,15 @@ function getPhaseMaxReps(phase: number): number {
   }
 }
 
+function parseTargetRepMax(targetReps?: string): number | null {
+  if (!targetReps) return null;
+  // Ignore time/distance prescriptions like "30 sec" or "40m"
+  if (/(sec|min|m\b|meter)/i.test(targetReps)) return null;
+  const nums = targetReps.match(/\d+/g)?.map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  if (!nums || nums.length === 0) return null;
+  return Math.max(...nums);
+}
+
 export interface LastExerciseSnapshot {
   exerciseId: string;
   exerciseName: string;
@@ -29,6 +40,7 @@ export interface LastExerciseSnapshot {
   topReps: number;
   topDurationSec: number;
   topDistanceM: number;
+  bestE1rmKg: number;
   sets: {
     setNumber: number;
     setType?: string;
@@ -40,6 +52,7 @@ export interface LastExerciseSnapshot {
   }[];
   suggestedWeightKg: number;
   suggestedReps: number;
+  readyToProgress?: boolean;
   progressionNote: string;
 }
 
@@ -51,6 +64,28 @@ export async function GET(req: NextRequest) {
     const allSessions = await WorkoutSessionLog.find({ uid })
       .sort({ cycleNumber: 1, week: 1, sessionDate: 1, createdAt: 1 })
       .lean();
+
+    const programKeys = Array.from(
+      new Set(allSessions.map((s) => s.programKey || "transform8"))
+    );
+    const templates =
+      programKeys.length > 0
+        ? await ProgramTemplate.find({ key: { $in: programKeys } })
+            .select("key days.exercises.exerciseId days.exercises.targetReps")
+            .lean()
+        : [];
+
+    const targetRepsMap = new Map<string, number>();
+    for (const tpl of templates) {
+      for (const day of tpl.days || []) {
+        for (const ex of day.exercises || []) {
+          const parsedMax = parseTargetRepMax(ex.targetReps);
+          if (parsedMax) {
+            targetRepsMap.set(`${tpl.key}:${ex.exerciseId}`, parsedMax);
+          }
+        }
+      }
+    }
 
     const sessions = programKeyFilter
       ? allSessions.filter(
@@ -65,6 +100,7 @@ export async function GET(req: NextRequest) {
         maxWeightKg: number;
         maxReps: number;
         maxDurationSec: number;
+        bestE1rmKg: number;
         date: string;
       }
     > = {};
@@ -73,10 +109,12 @@ export async function GET(req: NextRequest) {
 
     for (const s of allSessions) {
       if (!s.completed) continue;
-      const targetMax = getPhaseMaxReps(s.phase);
+      const pKey = s.programKey || "transform8";
+      const fallbackMax = getPhaseMaxReps(s.phase);
       const cycleNum = s.cycleNumber || 1;
 
       for (const ex of s.exercises || []) {
+        const targetMax = targetRepsMap.get(`${pKey}:${ex.exerciseId}`) ?? fallbackMax;
         const completedWorking = (ex.sets || []).filter(
           (st: ISetLog) => st.completed && st.setType !== "warmup"
         );
@@ -102,22 +140,32 @@ export async function GET(req: NextRequest) {
           return best;
         });
 
-        const existingPr = prs[ex.exerciseId];
         const topDur = topSet.durationSec || 0;
+        const sessionBestE1rm = completedSets.reduce((best, st) => {
+          if (st.weightKg <= 0 || st.reps <= 0) return best;
+          return Math.max(best, estimateOneRepMax(st.weightKg, st.reps));
+        }, 0);
+
+        const existingPr = prs[ex.exerciseId];
         if (
           !existingPr ||
           topSet.weightKg > existingPr.maxWeightKg ||
           (topSet.weightKg === existingPr.maxWeightKg &&
             topSet.reps > existingPr.maxReps) ||
+          sessionBestE1rm > existingPr.bestE1rmKg ||
           (topSet.weightKg === 0 &&
             existingPr.maxWeightKg === 0 &&
             topDur > existingPr.maxDurationSec)
         ) {
           prs[ex.exerciseId] = {
             exerciseName: ex.exerciseName,
-            maxWeightKg: topSet.weightKg,
-            maxReps: topSet.reps,
-            maxDurationSec: topDur,
+            maxWeightKg: Math.max(topSet.weightKg, existingPr?.maxWeightKg || 0),
+            maxReps:
+              topSet.weightKg >= (existingPr?.maxWeightKg || 0)
+                ? topSet.reps
+                : existingPr?.maxReps || topSet.reps,
+            maxDurationSec: Math.max(topDur, existingPr?.maxDurationSec || 0),
+            bestE1rmKg: Math.max(sessionBestE1rm, existingPr?.bestE1rmKg || 0),
             date: s.sessionDate,
           };
         }
@@ -144,7 +192,7 @@ export async function GET(req: NextRequest) {
             progressionNote = `2-for-2 triggered! Increase load to ${suggestedWeightKg} kg.`;
           } else {
             suggestedReps = topSet.reps + 2;
-            progressionNote = "2-for-2 triggered! Add +2 reps or slow the tempo.";
+            progressionNote = "2-for-2 triggered! Add +2 reps or harder variation.";
           }
         } else if (topSet.reps < targetMax) {
           suggestedReps = topSet.reps + 1;
@@ -164,6 +212,7 @@ export async function GET(req: NextRequest) {
           topReps: topSet.reps,
           topDurationSec: topDur,
           topDistanceM: topSet.distanceM || 0,
+          bestE1rmKg: prs[ex.exerciseId]?.bestE1rmKg || sessionBestE1rm,
           sets: completedSets.map((st) => ({
             setNumber: st.setNumber,
             setType: st.setType || "working",
@@ -175,6 +224,7 @@ export async function GET(req: NextRequest) {
           })),
           suggestedWeightKg,
           suggestedReps,
+          readyToProgress: triggered2For2,
           progressionNote,
         };
       }
@@ -182,10 +232,19 @@ export async function GET(req: NextRequest) {
 
     const twoForTwoAlerts = Object.entries(twoForTwoHistory)
       .filter(([, arr]) => arr.length >= 2 && arr[arr.length - 1] && arr[arr.length - 2])
-      .map(([exerciseId]) => ({
-        exerciseId,
-        exerciseName: prs[exerciseId]?.exerciseName || exerciseId,
-      }));
+      .map(([exerciseId]) => {
+        const snap = lastSnapshots[exerciseId];
+        return {
+          exerciseId,
+          exerciseName: prs[exerciseId]?.exerciseName || exerciseId,
+          topWeightKg: snap?.topWeightKg || 0,
+          suggestedWeightKg: snap?.suggestedWeightKg || 0,
+          topReps: snap?.topReps || 0,
+          suggestedReps: snap?.suggestedReps || 0,
+          metricType: snap?.metricType || "weight_reps",
+          progressionNote: snap?.progressionNote || "",
+        };
+      });
 
     return NextResponse.json({
       sessions,

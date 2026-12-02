@@ -16,6 +16,7 @@ import {
   Play,
   Layers,
   BookOpen,
+  Zap,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PHASES } from "@/lib/program-data";
@@ -62,14 +63,15 @@ export function LandingPage() {
           </div>
 
           <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
-            Shift Your Body in{" "}
-            <span className="text-[#FF4D2D]">8 Weeks</span>.
+            Train Smarter at{" "}
+            <span className="text-[#FF4D2D]">Every Stage</span>.
           </h1>
 
           <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
-            8Shift turns your 8-week training blueprint and 1,500+ exercise GIF/MP4
-            library into a mobile-first guided workout tracker. Log sets in the gym,
-            auto-time rests, and climb the public leaderboard — completely free.
+            8Shift adapts 815+ canonical HD exercise demos, coaching form cues,
+            and structured tracks (TRANSFORM8, PPL, Upper/Lower, Strength,
+            Calisthenics, Conditioning, Mobility, and Custom Splits) to your level, gear,
+            and joints — completely free.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -91,11 +93,19 @@ export function LandingPage() {
             </button>
 
             <Link
+              href="/generate"
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-lime-400/40 bg-lime-400/10 hover:bg-lime-400/20 text-lime-300 text-sm font-bold transition"
+            >
+              <Zap className="w-4 h-4" />
+              Express Session
+            </Link>
+
+            <Link
               href="/programs"
               className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-zinc-700 bg-zinc-900/90 hover:border-zinc-500 text-sm font-bold transition"
             >
               <Layers className="w-4 h-4 text-lime-400" />
-              Explore 8 Tracks
+              Explore 9 Tracks
             </Link>
 
             <Link

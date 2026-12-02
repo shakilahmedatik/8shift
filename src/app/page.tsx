@@ -14,14 +14,22 @@ import {
   Layers,
   Sliders,
   BookOpen,
+  Zap,
+  Download,
+  ShieldAlert,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { getPhaseForWeek } from "@/lib/program-data";
 import { LandingPage } from "@/components/LandingPage";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
 import { DailyHabitsCard } from "@/components/DailyHabitsCard";
+import {
+  computeProAnalytics,
+  type AnalyticsSessionInput,
+} from "@/lib/analytics";
+import { cacheUrlsOffline, type GuestHabitEntry } from "@/lib/offline-store";
 
-interface SessionSummary {
+interface SessionSummary extends AnalyticsSessionInput {
   programKey?: string;
   cycleNumber?: number;
   week: number;
@@ -33,6 +41,11 @@ interface SessionSummary {
 interface TwoForTwoAlert {
   exerciseId: string;
   exerciseName: string;
+  topWeightKg?: number;
+  suggestedWeightKg?: number;
+  topReps?: number;
+  suggestedReps?: number;
+  progressionNote?: string;
 }
 
 export default function DashboardPage() {
@@ -48,8 +61,11 @@ export default function DashboardPage() {
   } = useApp();
 
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [habits, setHabits] = useState<GuestHabitEntry[]>([]);
   const [alerts, setAlerts] = useState<TwoForTwoAlert[]>([]);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
+  const [offlineStatus, setOfflineStatus] = useState<string | null>(null);
 
   const isClient = useSyncExternalStore(
     () => () => {},
@@ -57,17 +73,36 @@ export default function DashboardPage() {
     () => false
   );
 
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setNowMs(Date.now());
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const activeProgramKey = trainingPrefs.activeProgramKey || "transform8";
 
   useEffect(() => {
     if (!firebaseUser) return;
     let active = true;
-    authFetch(`/api/sessions?programKey=${encodeURIComponent(activeProgramKey)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (!active || !data) return;
-        setSessions(data.sessions || []);
-        setAlerts(data.twoForTwoAlerts || []);
+    Promise.all([
+      authFetch(`/api/sessions?programKey=${encodeURIComponent(activeProgramKey)}`).then(
+        (r) => (r.ok ? r.json() : null)
+      ),
+      authFetch("/api/habits?days=7").then((r) => (r.ok ? r.json() : null)),
+    ])
+      .then(([sessData, habitData]) => {
+        if (!active) return;
+        if (sessData) {
+          setSessions(sessData.sessions || []);
+          setAlerts(sessData.twoForTwoAlerts || []);
+        }
+        if (habitData?.habits) {
+          setHabits(habitData.habits);
+        }
       })
       .catch(() => {});
     return () => {
@@ -112,6 +147,33 @@ export default function DashboardPage() {
   }, [cycleSessions, currentWeek, programDays]);
 
   const nextDay = programDays.find((d) => d.dayId === nextDayId);
+
+  const readinessAlert = useMemo(() => {
+    if (!nowMs || (sessions.length === 0 && habits.length === 0)) return null;
+    return computeProAnalytics({
+      sessions,
+      experienceLevel: trainingPrefs.experienceLevel,
+      programDays,
+      habits,
+      nowMs,
+    }).readinessAlert;
+  }, [nowMs, sessions, trainingPrefs.experienceLevel, programDays, habits]);
+
+  async function handleDownloadTrackOffline() {
+    const urls: string[] = [`/api/program?key=${encodeURIComponent(activeProgramKey)}`];
+    for (const d of programDays) {
+      for (const e of d.exercises) {
+        if (e.homeAssetUrl) urls.push(e.homeAssetUrl);
+        if (e.gymAssetUrl) urls.push(e.gymAssetUrl);
+      }
+    }
+    const count = await cacheUrlsOffline(urls);
+    setOfflineStatus(
+      count > 0
+        ? `Cached ${count} track demos for offline gym use!`
+        : "Offline cache will activate once PWA Service Worker is ready."
+    );
+  }
 
   if (authLoading) {
     return (
@@ -190,7 +252,27 @@ export default function DashboardPage() {
                 <BookOpen className="w-3.5 h-3.5" />
                 Blueprint Hub
               </Link>
+              <Link
+                href="/generate"
+                className="text-lime-400 font-semibold hover:underline inline-flex items-center gap-1"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Express / On-Demand
+              </Link>
+              <button
+                type="button"
+                onClick={handleDownloadTrackOffline}
+                className="text-zinc-400 hover:text-lime-300 inline-flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download Track Offline
+              </button>
             </div>
+            {offlineStatus && (
+              <p className="mt-1.5 text-[11px] font-semibold text-lime-300">
+                {offlineStatus}
+              </p>
+            )}
           </div>
 
           {/* Progress Pill */}
@@ -207,29 +289,54 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Phase Targets Strip */}
-        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">Sets</div>
-            <div className="text-base font-bold">
-              {isTransform8 && currentWeek === 8
-                ? `${Math.ceil(phase.sets / 2)} (Taper)`
-                : phase.sets}
+        {/* Phase / Track Summary Strip */}
+        {isTransform8 ? (
+          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">Sets</div>
+              <div className="text-base font-bold">
+                {currentWeek === 8
+                  ? `${Math.ceil(phase.sets / 2)} (Taper)`
+                  : phase.sets}
+              </div>
+            </div>
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">Reps</div>
+              <div className="text-base font-bold">{phase.reps}</div>
+            </div>
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">Rest</div>
+              <div className="text-base font-bold">{phase.restLabel}</div>
+            </div>
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">RPE</div>
+              <div className="text-base font-bold text-[#FF4D2D]">RPE {phase.rpe}</div>
             </div>
           </div>
-          <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">Reps</div>
-            <div className="text-base font-bold">{phase.reps}</div>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">Frequency</div>
+              <div className="text-base font-bold">{programDays.length} days / wk</div>
+            </div>
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">Cycle</div>
+              <div className="text-base font-bold">{totalWeeks} weeks</div>
+            </div>
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">Session Target</div>
+              <div className="text-base font-bold">
+                {trainingPrefs.sessionMinutes || 45} min
+              </div>
+            </div>
+            <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
+              <div className="text-[11px] text-zinc-400">Player Mode</div>
+              <div className="text-base font-bold text-lime-300 capitalize">
+                {trainingPrefs.experienceLevel}
+              </div>
+            </div>
           </div>
-          <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">Rest</div>
-            <div className="text-base font-bold">{phase.restLabel}</div>
-          </div>
-          <div className="rounded-xl bg-zinc-900/80 border border-zinc-800/80 p-2.5">
-            <div className="text-[11px] text-zinc-400">RPE</div>
-            <div className="text-base font-bold text-[#FF4D2D]">RPE {phase.rpe}</div>
-          </div>
-        </div>
+        )}
 
         <p className="mt-3 text-xs text-zinc-300 leading-relaxed">
           {isTransform8
@@ -261,6 +368,48 @@ export default function DashboardPage() {
         )}
       </section>
 
+      {/* Readiness / MRV Deload Nudge */}
+      {readinessAlert && readinessAlert.level !== "optimal" && (
+        <section
+          className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+            readinessAlert.level === "deload"
+              ? "border-rose-500/40 bg-rose-500/10"
+              : "border-amber-500/40 bg-amber-500/10"
+          }`}
+        >
+          <div>
+            <div
+              className={`flex items-center gap-2 font-bold text-sm ${
+                readinessAlert.level === "deload" ? "text-rose-300" : "text-amber-300"
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>{readinessAlert.title}</span>
+            </div>
+            <p className="text-xs text-zinc-200 mt-1">{readinessAlert.detail}</p>
+            {readinessAlert.reasons.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {readinessAlert.reasons.map((r) => (
+                  <span
+                    key={r}
+                    className="px-2 py-0.5 rounded-md bg-zinc-950/80 text-[10px] font-semibold text-zinc-300"
+                  >
+                    {r}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          <Link
+            href="/generate?goal=mobility&minutes=20"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-lime-400 text-xs font-bold text-lime-300 shrink-0"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            Swap Recovery Session
+          </Link>
+        </section>
+      )}
+
       {/* 2-for-2 Progression Alerts */}
       {alerts.length > 0 && (
         <section className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
@@ -269,14 +418,31 @@ export default function DashboardPage() {
             <span>2-for-2 Rule Triggered: Ready to increase weight or difficulty!</span>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            {alerts.map((a) => (
-              <span
-                key={a.exerciseId}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 text-xs font-semibold"
-              >
-                {a.exerciseName} (+weight / harder variation)
-              </span>
-            ))}
+            {alerts.map((a) => {
+              const targetDay = programDays.find((d) =>
+                d.exercises.some((ex) => ex.exerciseId === a.exerciseId)
+              );
+              const targetHref = `/workout/${encodeURIComponent(
+                targetDay?.dayId || nextDayId
+              )}?week=${currentWeek}&mode=${mode}&programKey=${encodeURIComponent(
+                activeProgramKey
+              )}`;
+              const bumpLabel =
+                a.suggestedWeightKg && a.topWeightKg && a.suggestedWeightKg > a.topWeightKg
+                  ? `${a.topWeightKg} → ${a.suggestedWeightKg} kg`
+                  : "+2 reps / harder variation";
+
+              return (
+                <Link
+                  key={a.exerciseId}
+                  href={targetHref}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-xs font-semibold transition"
+                  title={a.progressionNote || "Open workout to apply target"}
+                >
+                  {a.exerciseName} ({bumpLabel}) →
+                </Link>
+              );
+            })}
           </div>
         </section>
       )}

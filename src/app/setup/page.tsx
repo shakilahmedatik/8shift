@@ -6,6 +6,18 @@ import { Sliders, CheckCircle2, ArrowRight } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
 
+const PROGRAM_KEY_LABELS: Record<string, string> = {
+  transform8: "TRANSFORM8 Classic",
+  "transform8-beginner": "TRANSFORM8 Foundations",
+  "transform8-advanced": "TRANSFORM8 Athletic Peak",
+  "fullbody-3": "Full Body Fundamentals (3-Day)",
+  "upper-lower-4": "Upper / Lower Strength & Hypertrophy (4-Day)",
+  "ppl-5": "Push / Pull / Legs (5-Day)",
+  "calisthenics-4": "Calisthenics Mastery (4-Day)",
+  "conditioning-4": "Metabolic Conditioning & Shred (4-Day)",
+  "mobility-3": "Mobility & Joint Longevity (3-Day)",
+};
+
 export default function SetupPage() {
   const { trainingPrefs, activeProgram, weightUnit, setWeightUnit } = useApp();
   const [savedNotice, setSavedNotice] = useState(false);
@@ -40,7 +52,9 @@ export default function SetupPage() {
         <div>
           <div className="text-zinc-400">Active Program</div>
           <div className="font-black text-white mt-0.5">
-            {activeProgram?.name || trainingPrefs.activeProgramKey}
+            {activeProgram?.name ||
+              PROGRAM_KEY_LABELS[trainingPrefs.activeProgramKey] ||
+              trainingPrefs.activeProgramKey}
           </div>
         </div>
         <div>

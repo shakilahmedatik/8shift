@@ -38,7 +38,8 @@ export interface SystemProgramSpec {
     | "hypertrophy"
     | "strength"
     | "calisthenics"
-    | "conditioning";
+    | "conditioning"
+    | "mobility";
   difficulty: "beginner" | "intermediate" | "advanced";
   weeks: number;
   daysPerWeek: number;
@@ -1875,34 +1876,307 @@ export const SYSTEM_PROGRAMS: SystemProgramSpec[] = [
       },
     ],
   },
+  {
+    key: "mobility-3",
+    name: "Mobility & Joint Longevity (3-Day)",
+    description:
+      "3-day spine, shoulder, hip, and ankle restoration track combining controlled mobility flows, isometric core stability, and joint-friendly activation.",
+    trackCategory: "mobility",
+    difficulty: "beginner",
+    weeks: 8,
+    daysPerWeek: 3,
+    days: [
+      {
+        dayId: "MOB1",
+        code: "DAY 1",
+        title: "Thoracic Spine & Shoulder Opening",
+        muscleFocus: "Upper Back / Shoulders / Core",
+        exercises: [
+          {
+            exerciseId: "MOB1_1",
+            order: 1,
+            bodyPart: "Back",
+            targetSets: 3,
+            targetReps: "45 sec",
+            restSeconds: 30,
+            targetRpe: "6",
+            movementPattern: "mobility",
+            homeName: "Cat-Cow Stretch",
+            homeSuggestedFilename: "Abs Exercise 100.mp4",
+            homeMetricType: "seconds",
+            gymName: "Cat-Cow Stretch",
+            gymSuggestedFilename: "Abs Exercise 100.mp4",
+            gymMetricType: "seconds",
+          },
+          {
+            exerciseId: "MOB1_2",
+            order: 2,
+            bodyPart: "Back",
+            targetSets: 3,
+            targetReps: "45 sec",
+            restSeconds: 30,
+            targetRpe: "6",
+            movementPattern: "mobility",
+            homeName: "Quadruped Neck & Thoracic Mobility",
+            homeSuggestedFilename: "Abs Exercise 009.mp4",
+            homeMetricType: "seconds",
+            gymName: "Quadruped Neck & Thoracic Mobility",
+            gymSuggestedFilename: "Abs Exercise 009.mp4",
+            gymMetricType: "seconds",
+          },
+          {
+            exerciseId: "MOB1_3",
+            order: 3,
+            bodyPart: "Back",
+            targetSets: 3,
+            targetReps: "45 sec",
+            restSeconds: 30,
+            targetRpe: "6",
+            movementPattern: "mobility",
+            homeName: "Wall Thoracic and Shoulder Stretch",
+            homeSuggestedFilename: "Shoulders Exercise 013.mp4",
+            homeMetricType: "seconds",
+            gymName: "Wall Thoracic and Shoulder Stretch",
+            gymSuggestedFilename: "Shoulders Exercise 013.mp4",
+            gymMetricType: "seconds",
+          },
+          {
+            exerciseId: "MOB1_4",
+            order: 4,
+            bodyPart: "Shoulders",
+            targetSets: 3,
+            targetReps: "12–15",
+            restSeconds: 45,
+            targetRpe: "7",
+            movementPattern: "isolation",
+            homeName: "Prone Cobra Back Extension",
+            homeSuggestedFilename: "Back Exercise 105.mp4",
+            homeMetricType: "reps",
+            gymName: "Standing Cable External Rotation",
+            gymSuggestedFilename: "External Rotation.gif",
+            gymMetricType: "weight_reps",
+          },
+          {
+            exerciseId: "MOB1_5",
+            order: 5,
+            bodyPart: "Abs",
+            isFinisher: true,
+            targetSets: 3,
+            targetReps: "45 sec",
+            restSeconds: 45,
+            targetRpe: "7",
+            movementPattern: "core",
+            homeName: "Dead Bug",
+            homeSuggestedFilename: "Dead Bug.gif",
+            homeMetricType: "seconds",
+            gymName: "Dead Bug",
+            gymSuggestedFilename: "Dead Bug.gif",
+            gymMetricType: "seconds",
+          },
+        ],
+      },
+      {
+        dayId: "MOB2",
+        code: "DAY 2",
+        title: "Hips, Ankles & Posterior Decompression",
+        muscleFocus: "Hips / Glutes / Ankles / Lower Back",
+        exercises: [
+          {
+            exerciseId: "MOB2_1",
+            order: 1,
+            bodyPart: "Legs",
+            targetSets: 3,
+            targetReps: "12–15",
+            restSeconds: 45,
+            targetRpe: "6",
+            movementPattern: "hinge",
+            homeName: "Glute Bridge",
+            homeSuggestedFilename: "Glute Bridge.gif",
+            homeMetricType: "reps",
+            gymName: "Glute Bridge",
+            gymSuggestedFilename: "Glute Bridge.gif",
+            gymMetricType: "reps",
+          },
+          {
+            exerciseId: "MOB2_2",
+            order: 2,
+            bodyPart: "Legs",
+            targetSets: 3,
+            targetReps: "40 sec",
+            restSeconds: 30,
+            targetRpe: "6",
+            movementPattern: "mobility",
+            homeName: "Seated Ankle Plantarflexion",
+            homeSuggestedFilename: "Abs Exercise 004.mp4",
+            homeMetricType: "seconds",
+            gymName: "Seated Ankle Plantarflexion",
+            gymSuggestedFilename: "Abs Exercise 004.mp4",
+            gymMetricType: "seconds",
+          },
+          {
+            exerciseId: "MOB2_3",
+            order: 3,
+            bodyPart: "Legs",
+            targetSets: 3,
+            targetReps: "10–12",
+            restSeconds: 45,
+            targetRpe: "7",
+            movementPattern: "squat",
+            homeName: "Bodyweight Squat",
+            homeSuggestedFilename: "Legs Exercise 033.mp4",
+            homeMetricType: "reps",
+            gymName: "Bodyweight Squat",
+            gymSuggestedFilename: "Legs Exercise 033.mp4",
+            gymMetricType: "reps",
+          },
+          {
+            exerciseId: "MOB2_4",
+            order: 4,
+            bodyPart: "Back",
+            targetSets: 3,
+            targetReps: "45 sec",
+            restSeconds: 30,
+            targetRpe: "6",
+            movementPattern: "mobility",
+            homeName: "Sphinx Pose Back Extension Stretch",
+            homeSuggestedFilename: "Back Exercise 093.mp4",
+            homeMetricType: "seconds",
+            gymName: "Sphinx Pose Back Extension Stretch",
+            gymSuggestedFilename: "Back Exercise 093.mp4",
+            gymMetricType: "seconds",
+          },
+          {
+            exerciseId: "MOB2_5",
+            order: 5,
+            bodyPart: "Back",
+            isFinisher: true,
+            targetSets: 2,
+            targetReps: "45 sec",
+            restSeconds: 30,
+            targetRpe: "6",
+            movementPattern: "mobility",
+            homeName: "Prone Spinal Decompression & Back Extension",
+            homeSuggestedFilename: "Back Exercise 094.mp4",
+            homeMetricType: "seconds",
+            gymName: "Prone Spinal Decompression & Back Extension",
+            gymSuggestedFilename: "Back Exercise 094.mp4",
+            gymMetricType: "seconds",
+          },
+        ],
+      },
+      {
+        dayId: "MOB3",
+        code: "DAY 3",
+        title: "Full-Body Control & Core Stability",
+        muscleFocus: "Core / Spine / Hips / Shoulders",
+        exercises: [
+          {
+            exerciseId: "MOB3_1",
+            order: 1,
+            bodyPart: "Back",
+            targetSets: 3,
+            targetReps: "45 sec",
+            restSeconds: 30,
+            targetRpe: "6",
+            movementPattern: "mobility",
+            homeName: "Wall Thoracic Extension Stretch",
+            homeSuggestedFilename: "Shoulders Exercise 030.mp4",
+            homeMetricType: "seconds",
+            gymName: "Wall Thoracic Extension Stretch",
+            gymSuggestedFilename: "Shoulders Exercise 030.mp4",
+            gymMetricType: "seconds",
+          },
+          {
+            exerciseId: "MOB3_2",
+            order: 2,
+            bodyPart: "Legs",
+            targetSets: 3,
+            targetReps: "10 each",
+            restSeconds: 45,
+            targetRpe: "7",
+            movementPattern: "hinge",
+            homeName: "Single Leg Glute Bridge",
+            homeSuggestedFilename: "Single Leg Glute Bridge.gif",
+            homeMetricType: "reps",
+            gymName: "Single Leg Glute Bridge",
+            gymSuggestedFilename: "Single Leg Glute Bridge.gif",
+            gymMetricType: "reps",
+          },
+          {
+            exerciseId: "MOB3_3",
+            order: 3,
+            bodyPart: "Back",
+            targetSets: 3,
+            targetReps: "30 sec",
+            restSeconds: 45,
+            targetRpe: "7",
+            movementPattern: "hinge",
+            homeName: "Superman Hold",
+            homeSuggestedFilename: "Superman.gif",
+            homeMetricType: "seconds",
+            gymName: "Dumbbell Jefferson Curl",
+            gymSuggestedFilename: "Dumbbell Jefferson Curl.gif",
+            gymMetricType: "weight_reps",
+          },
+          {
+            exerciseId: "MOB3_4",
+            order: 4,
+            bodyPart: "Abs",
+            isFinisher: true,
+            targetSets: 3,
+            targetReps: "45 sec",
+            restSeconds: 45,
+            targetRpe: "7",
+            movementPattern: "core",
+            homeName: "Plank Hold",
+            homeSuggestedFilename: "Plank.gif",
+            homeMetricType: "seconds",
+            gymName: "Plank Hold",
+            gymSuggestedFilename: "Plank.gif",
+            gymMetricType: "seconds",
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 export function recommendProgramKey(params: {
   trainingGoal?: string;
   experienceLevel?: string;
   equipmentAccess?: string[];
+  daysPerWeek?: number;
 }): string {
   const eq = new Set(params.equipmentAccess || []);
   const onlyBodyweight =
     eq.size === 0 || (eq.size === 1 && eq.has("bodyweight"));
+  const days = params.daysPerWeek || 4;
 
+  const isMuscleOrStrength =
+    params.trainingGoal === "muscle" ||
+    params.trainingGoal === "strength" ||
+    params.trainingGoal === "hypertrophy";
+
+  if (params.trainingGoal === "mobility") {
+    return "mobility-3";
+  }
   if (onlyBodyweight && params.experienceLevel !== "beginner") {
     return "calisthenics-4";
   }
-  if (params.trainingGoal === "fat_loss" || params.trainingGoal === "athletic") {
-    return "conditioning-4";
-  }
-  if (params.trainingGoal === "muscle" && params.experienceLevel === "advanced") {
-    return "ppl-5";
-  }
-  if (params.trainingGoal === "muscle" && params.experienceLevel === "intermediate") {
-    return "upper-lower-4";
-  }
-  if (params.trainingGoal === "strength" && params.experienceLevel === "beginner") {
+  if (days <= 3) {
     return "fullbody-3";
   }
   if (params.experienceLevel === "beginner") {
     return "transform8-beginner";
+  }
+  if (days >= 5 && (isMuscleOrStrength || params.experienceLevel === "advanced")) {
+    return "ppl-5";
+  }
+  if (params.trainingGoal === "fat_loss" || params.trainingGoal === "athletic") {
+    return "conditioning-4";
+  }
+  if (isMuscleOrStrength && params.experienceLevel === "intermediate") {
+    return "upper-lower-4";
   }
   if (params.experienceLevel === "advanced") {
     return "transform8-advanced";

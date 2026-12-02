@@ -127,35 +127,44 @@ export function OnboardingWizard({
   const { trainingPrefs, updateTrainingPrefs } = useApp();
 
   const [step, setStep] = useState(1);
-  const [goal, setGoal] = useState<TrainingGoal>(trainingPrefs.trainingGoal);
-  const [stage, setStage] = useState<ExperienceLevel>(trainingPrefs.experienceLevel);
-  const [equipment, setEquipment] = useState<string[]>(trainingPrefs.equipmentAccess);
-  const [defaultMode, setDefaultMode] = useState<"home" | "gym">(
-    trainingPrefs.defaultMode
-  );
-  const [excludedJoints, setExcludedJoints] = useState<string[]>(
-    trainingPrefs.excludedJoints
-  );
+  const [goalOverride, setGoal] = useState<TrainingGoal | null>(null);
+  const [stageOverride, setStage] = useState<ExperienceLevel | null>(null);
+  const [daysOverride, setDaysPerWeek] = useState<number | null>(null);
+  const [minutesOverride, setSessionMinutes] = useState<number | null>(null);
+  const [equipmentOverride, setEquipment] = useState<string[] | null>(null);
+  const [modeOverride, setDefaultMode] = useState<"home" | "gym" | null>(null);
+  const [jointsOverride, setExcludedJoints] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const goal = goalOverride ?? trainingPrefs.trainingGoal;
+  const stage = stageOverride ?? trainingPrefs.experienceLevel;
+  const daysPerWeek = daysOverride ?? (trainingPrefs.daysPerWeek || 4);
+  const sessionMinutes = minutesOverride ?? (trainingPrefs.sessionMinutes || 45);
+  const equipment = equipmentOverride ?? trainingPrefs.equipmentAccess;
+  const defaultMode = modeOverride ?? trainingPrefs.defaultMode;
+  const excludedJoints = jointsOverride ?? trainingPrefs.excludedJoints;
 
   const recommendedKey = recommendProgramKey({
     trainingGoal: goal,
     experienceLevel: stage,
     equipmentAccess: equipment,
+    daysPerWeek,
   });
   const recommendedProgram =
     SYSTEM_PROGRAMS.find((p) => p.key === recommendedKey) || SYSTEM_PROGRAMS[0];
 
   function toggleEquipment(id: string) {
-    setEquipment((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+    setEquipment((prev) => {
+      const base = prev ?? trainingPrefs.equipmentAccess;
+      return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+    });
   }
 
   function toggleJoint(id: string) {
-    setExcludedJoints((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+    setExcludedJoints((prev) => {
+      const base = prev ?? trainingPrefs.excludedJoints;
+      return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+    });
   }
 
   async function handleFinish(activateRecommended: boolean) {
@@ -164,6 +173,8 @@ export function OnboardingWizard({
       await updateTrainingPrefs({
         trainingGoal: goal,
         experienceLevel: stage,
+        daysPerWeek,
+        sessionMinutes,
         equipmentAccess: equipment.length ? equipment : ["bodyweight"],
         defaultMode,
         excludedJoints,
@@ -237,30 +248,78 @@ export function OnboardingWizard({
         </div>
       )}
 
-      {/* Step 2: Stage */}
+      {/* Step 2: Stage + Weekly Schedule */}
       {step === 2 && (
-        <div className="space-y-2.5">
-          {STAGES.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setStage(s.id)}
-              className={`w-full text-left rounded-xl border p-4 transition ${
-                stage === s.id
-                  ? "border-[#FF4D2D] bg-[#FF4D2D]/15"
-                  : "border-zinc-800 bg-zinc-900/70 hover:border-zinc-700"
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sm flex items-center gap-1.5">
-                  <Layers className="w-4 h-4 text-lime-400" />
-                  {s.title}
-                </span>
-                {stage === s.id && <Check className="w-4 h-4 text-[#FF4D2D]" />}
+        <div className="space-y-4">
+          <div className="space-y-2.5">
+            {STAGES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStage(s.id)}
+                className={`w-full text-left rounded-xl border p-4 transition ${
+                  stage === s.id
+                    ? "border-[#FF4D2D] bg-[#FF4D2D]/15"
+                    : "border-zinc-800 bg-zinc-900/70 hover:border-zinc-700"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-sm flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-lime-400" />
+                    {s.title}
+                  </span>
+                  {stage === s.id && <Check className="w-4 h-4 text-[#FF4D2D]" />}
+                </div>
+                <p className="text-xs text-zinc-400 mt-1">{s.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3 pt-1">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Training Days / Week
               </div>
-              <p className="text-xs text-zinc-400 mt-1">{s.desc}</p>
-            </button>
-          ))}
+              <div className="grid grid-cols-5 gap-1.5">
+                {[2, 3, 4, 5, 6].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDaysPerWeek(d)}
+                    className={`py-2 rounded-xl border text-xs font-black transition ${
+                      daysPerWeek === d
+                        ? "border-[#FF4D2D] bg-[#FF4D2D]/20 text-white"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {d}d
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Session Duration
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[20, 35, 45, 60].map((min) => (
+                  <button
+                    key={min}
+                    type="button"
+                    onClick={() => setSessionMinutes(min)}
+                    className={`py-2 rounded-xl border text-xs font-black transition ${
+                      sessionMinutes === min
+                        ? "border-lime-400/60 bg-lime-400/15 text-lime-200"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {min}m
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

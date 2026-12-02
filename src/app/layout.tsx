@@ -17,9 +17,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "8Shift — 8-Week Body Transformation",
+  title: "8Shift — Multi-Stage Training, Strength & Transformation Tracker",
   description:
-    "Offline-ready workout tracker, guided session player, and 1,500+ exercise GIF/MP4 library.",
+    "Adaptive workout tracker for every training stage and discipline: guided form cues, strength & hypertrophy splits, calisthenics, conditioning timers, and 1,000+ exercise demos.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

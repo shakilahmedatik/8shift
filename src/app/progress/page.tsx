@@ -14,6 +14,7 @@ import {
 import { useApp } from "@/context/AppContext";
 import { RETEST_BENCHMARKS } from "@/lib/program-data";
 import { kgToDisplay, estimateOneRepMax } from "@/lib/units";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   getGuestHabits,
   getGuestMeasurements,
@@ -57,16 +58,19 @@ interface PrEntry {
 }
 
 export default function ProgressPage() {
+  const hydrated = useHydrated();
   const {
     firebaseUser,
     profile,
     trainingPrefs,
     activeProgram,
     programDays,
-    weightUnit,
+    weightUnit: appWeightUnit,
     authFetch,
     loginWithGoogle,
   } = useApp();
+  const weightUnit = hydrated ? appWeightUnit : "kg";
+  const effectiveExperienceLevel = hydrated ? trainingPrefs.experienceLevel : "beginner";
 
   const [week1, setWeek1] = useState<BenchmarkData>({});
   const [week8, setWeek8] = useState<BenchmarkData>({});
@@ -86,7 +90,13 @@ export default function ProgressPage() {
   const [habits, setHabits] = useState<GuestHabitEntry[]>([]);
   const [prs, setPrs] = useState<PrEntry[]>([]);
   const [alerts, setAlerts] = useState<
-    { exerciseId: string; exerciseName: string }[]
+    {
+      exerciseId: string;
+      exerciseName: string;
+      topWeightKg?: number;
+      suggestedWeightKg?: number;
+      progressionNote?: string;
+    }[]
   >([]);
   const [sharePayload, setSharePayload] = useState<ShareCardPayload | null>(
     null
@@ -253,8 +263,9 @@ export default function ProgressPage() {
 
   const athleteName =
     firebaseUser?.displayName || profile?.displayName || "Guest Athlete";
-  const programName = activeProgram?.name || "TRANSFORM8 Classic";
-  const stageLabel = `${trainingPrefs.experienceLevel} athlete`;
+  const programName = activeProgram?.name || "8Shift Training";
+  const cycleWeeks = activeProgram?.weeks || 8;
+  const stageLabel = `${effectiveExperienceLevel} athlete`;
 
   function openRetestShareCard() {
     const formatDelta = (v1?: number, v8?: number, suffix = "") => {
@@ -272,7 +283,7 @@ export default function ProgressPage() {
       athleteName,
       stageLabel,
       programName,
-      headline: "WEEK 1 → WEEK 8 RETEST",
+      headline: `WEEK 1 → WEEK ${cycleWeeks} RETEST`,
       subline: "Measurable proof from disciplined consistency",
       metrics: [
         {
@@ -345,6 +356,61 @@ export default function ProgressPage() {
     });
   }
 
+  function openWorkoutRecapShareCard(s: AnalyticsSessionInput) {
+    const hardSets = (s.exercises || []).reduce(
+      (sum, ex) =>
+        sum +
+        (ex.sets || []).filter((st) => st.completed !== false && st.setType !== "warmup")
+          .length,
+      0
+    );
+    const tonnageKg = (s.exercises || []).reduce(
+      (sum, ex) =>
+        sum +
+        (ex.sets || [])
+          .filter(
+            (st) =>
+              st.completed !== false &&
+              st.setType !== "warmup" &&
+              st.weightKg > 0 &&
+              st.reps > 0
+          )
+          .reduce((a, st) => a + st.weightKg * st.reps, 0),
+      0
+    );
+
+    setSharePayload({
+      kind: "workout",
+      athleteName,
+      stageLabel,
+      programName: s.programKey || programName,
+      headline: `WEEK ${s.week} · DAY ${s.dayId}`,
+      subline: `Completed session on ${s.sessionDate}`,
+      metrics: [
+        { label: "Hard Sets Logged", value: `${hardSets}`, accent: "#A3E635" },
+        {
+          label: "Volume Lifted",
+          value:
+            tonnageKg > 0
+              ? `${kgToDisplay(Math.round(tonnageKg), weightUnit).toLocaleString()} ${weightUnit}`
+              : `${(s.exercises || []).length} moves`,
+          accent: "#FFFFFF",
+        },
+        {
+          label: "Duration",
+          value: s.durationMinutes ? `${s.durationMinutes} min` : "Logged",
+          accent: "#38BDF8",
+        },
+        {
+          label: "Session RPE",
+          value: s.sessionRpe ? `RPE ${s.sessionRpe}` : "Complete",
+          accent: "#FF4D2D",
+        },
+      ],
+      footerStat: `${completedWorkouts} total sessions completed on 8Shift`,
+    });
+  }
+
   const totalWeeks = activeProgram?.weeks || 8;
 
   return (
@@ -383,8 +449,12 @@ export default function ProgressPage() {
               <span
                 key={a.exerciseId}
                 className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 text-xs font-semibold"
+                title={a.progressionNote}
               >
                 {a.exerciseName}
+                {a.suggestedWeightKg && a.topWeightKg && a.suggestedWeightKg > a.topWeightKg
+                  ? ` (${a.topWeightKg} → ${a.suggestedWeightKg} kg)`
+                  : " (+progression)"}
               </span>
             ))}
           </div>
@@ -394,7 +464,7 @@ export default function ProgressPage() {
       {/* Pro Training Analytics */}
       <ProAnalyticsPanel
         sessions={sessions}
-        experienceLevel={trainingPrefs.experienceLevel}
+        experienceLevel={effectiveExperienceLevel}
         weightUnit={weightUnit}
         programDays={programDays}
         habits={habits}
@@ -661,6 +731,51 @@ export default function ProgressPage() {
           </table>
         </div>
       </section>
+
+      {/* Recent Workout Recap Share Cards */}
+      {sessions.length > 0 && (
+        <section className="rounded-2xl border border-zinc-800 bg-[#131318] p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-black">Recent Workout Recaps</h2>
+            <span className="text-[11px] text-zinc-500">
+              Export 1-tap PNG workout summary cards
+            </span>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2.5">
+            {[...sessions]
+              .filter((s) => s.completed !== false)
+              .slice(-4)
+              .reverse()
+              .map((s, idx) => (
+                <div
+                  key={`${s.sessionDate}-${s.dayId}-${idx}`}
+                  className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold truncate">
+                      W{s.week} · Day {s.dayId}
+                      {s.programKey ? ` (${s.programKey})` : ""}
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      {s.sessionDate}
+                      {s.durationMinutes ? ` · ${s.durationMinutes} min` : ""}
+                      {s.sessionRpe ? ` · RPE ${s.sessionRpe}` : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openWorkoutRecapShareCard(s)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold shrink-0"
+                    title="Share Workout Recap Card"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-lime-400" />
+                    Recap
+                  </button>
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
 
       {/* Personal Records */}
       <section className="rounded-2xl border border-zinc-800 bg-[#131318] p-5 space-y-3">

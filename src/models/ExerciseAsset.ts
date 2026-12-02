@@ -4,10 +4,12 @@ export type AssetFormat = "gif" | "mp4" | "jpg" | "png" | "other";
 export type AssetDifficulty = "beginner" | "intermediate" | "advanced";
 export type AssetEnvironment = "home" | "gym" | "both";
 export type AssetMetricType = "weight_reps" | "reps" | "seconds" | "distance";
+export type AssetClipType = "single" | "circuit" | "mobility_flow" | "exclude";
 
 export interface IExerciseAsset {
   _id?: string;
   name: string;
+  canonicalSlug?: string;
   filename: string;
   aliases: string[];
   bodyPart: string;
@@ -16,6 +18,9 @@ export interface IExerciseAsset {
   movementPattern: string;
   equipment: string[];
   difficulty: AssetDifficulty;
+  progressionLevel?: number;
+  clipType?: AssetClipType;
+  isCanonicalPrimary?: boolean;
   environment: AssetEnvironment;
   metricType: AssetMetricType;
   isUnilateral: boolean;
@@ -38,6 +43,7 @@ export interface IExerciseAsset {
 const ExerciseAssetSchema = new Schema<IExerciseAsset>(
   {
     name: { type: String, required: true, index: true },
+    canonicalSlug: { type: String, default: "", index: true },
     filename: { type: String, required: true },
     aliases: { type: [String], default: [] },
     bodyPart: { type: String, required: true, index: true },
@@ -51,6 +57,14 @@ const ExerciseAssetSchema = new Schema<IExerciseAsset>(
       default: "intermediate",
       index: true,
     },
+    progressionLevel: { type: Number, default: 2, min: 1, max: 5 },
+    clipType: {
+      type: String,
+      enum: ["single", "circuit", "mobility_flow", "exclude"],
+      default: "single",
+      index: true,
+    },
+    isCanonicalPrimary: { type: Boolean, default: true, index: true },
     environment: {
       type: String,
       enum: ["home", "gym", "both"],

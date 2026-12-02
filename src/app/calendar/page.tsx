@@ -2,10 +2,18 @@
 
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { CheckCircle2, Calendar as CalendarIcon, ArrowLeftRight, AlertCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Calendar as CalendarIcon,
+  ArrowLeftRight,
+  AlertCircle,
+  FastForward,
+  RotateCcw,
+} from "lucide-react";
 import { useApp, ScheduleOverride } from "@/context/AppContext";
 import { DEFAULT_WEEKLY_PATTERN, getPhaseForWeek } from "@/lib/program-data";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
+import { shiftMissedDaysForward } from "@/lib/schedule";
 
 interface SessionSummary {
   programKey?: string;
@@ -65,6 +73,7 @@ export default function CalendarPage() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [swapSource, setSwapSource] = useState<{ week: number; dayIndex: number } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
+  const [shiftFeedback, setShiftFeedback] = useState<string | null>(null);
   const isClient = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -177,6 +186,49 @@ export default function CalendarPage() {
     await updateProfile({ scheduleOverrides: nextOverrides });
   }
 
+  async function handleShiftMissedWeek(targetWeek: number, nowMs: number) {
+    if (!firebaseUser) return;
+    setShiftFeedback(null);
+    const startMs = new Date(startDateStr + "T00:00:00").getTime();
+    const diffDays = isClient ? Math.floor((nowMs - startMs) / 86400000) : 0;
+    const rawDayIdx = diffDays - (targetWeek - 1) * 7;
+    const currentDayIndex = Math.max(1, Math.min(6, rawDayIdx > 0 ? rawDayIdx : 6));
+
+    const currentSlots = Array.from({ length: 7 }, (_, i) => getSlotFor(targetWeek, i));
+    const completedDayIds = new Set(
+      cycleSessions.filter((s) => s.week === targetWeek && s.completed).map((s) => s.dayId)
+    );
+    const workoutDayIds = new Set(programDays.map((d) => d.dayId));
+
+    const { shiftedCount, nextSlots } = shiftMissedDaysForward({
+      weekSlots: currentSlots,
+      completedDayIds,
+      workoutDayIds,
+      currentDayIndex,
+    });
+
+    if (shiftedCount === 0) {
+      setShiftFeedback(`Week ${targetWeek}: No missed days to shift cleanly.`);
+      return;
+    }
+
+    const filtered = overrides.filter((o) => o.week !== targetWeek);
+    nextSlots.forEach((slotType, dayIndex) => {
+      filtered.push({ week: targetWeek, dayIndex, slotType });
+    });
+    await updateProfile({ scheduleOverrides: filtered });
+    setShiftFeedback(
+      `Shifted ${shiftedCount} missed workout${shiftedCount > 1 ? "s" : ""} forward in Week ${targetWeek}.`
+    );
+  }
+
+  async function handleResetWeek(targetWeek: number) {
+    if (!firebaseUser) return;
+    const filtered = overrides.filter((o) => o.week !== targetWeek);
+    await updateProfile({ scheduleOverrides: filtered });
+    setShiftFeedback(`Reset Week ${targetWeek} to default schedule.`);
+  }
+
   return (
     <ProtectedRoute>
       <div className="space-y-5">
@@ -213,6 +265,12 @@ export default function CalendarPage() {
           </div>
         )}
 
+        {shiftFeedback && (
+          <div className="rounded-xl border border-lime-400/40 bg-lime-400/10 px-3.5 py-2.5 text-xs text-lime-200 font-semibold">
+            {shiftFeedback}
+          </div>
+        )}
+
         {firebaseUser && (
           <p className="text-xs text-zinc-400 flex items-center gap-1.5">
             <ArrowLeftRight className="w-3.5 h-3.5 text-[#FF4D2D]" />
@@ -241,9 +299,31 @@ export default function CalendarPage() {
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] text-zinc-500">
-                    {phase.sets}×{phase.reps}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] text-zinc-500">
+                      {phase.sets}×{phase.reps}
+                    </span>
+                    {firebaseUser && (
+                      <button
+                        type="button"
+                        onClick={() => handleShiftMissedWeek(week, Date.now())}
+                        className="p-1 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-lime-300 hover:border-lime-400/40 transition"
+                        title={`Shift missed Week ${week} sessions forward`}
+                      >
+                        <FastForward className="w-3 h-3" />
+                      </button>
+                    )}
+                    {firebaseUser && overrides.some((o) => o.week === week) && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetWeek(week)}
+                        className="p-1 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white transition"
+                        title={`Reset Week ${week} swaps`}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">

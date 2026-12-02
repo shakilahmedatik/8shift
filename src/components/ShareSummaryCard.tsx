@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Download, Share2, X, Check } from "lucide-react";
 
 export interface ShareCardPayload {
-  kind: "retest" | "pr";
+  kind: "retest" | "pr" | "workout" | "split";
   athleteName: string;
   stageLabel: string;
   programName: string;
@@ -23,6 +23,14 @@ export function ShareSummaryCardModal({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -159,8 +167,17 @@ export function ShareSummaryCardModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={payload.headline}
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-4"
+      >
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-black">Shareable Result Card</h3>
           <button

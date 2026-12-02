@@ -49,6 +49,7 @@ export interface WarmupCoolDownItem {
   durationOrReps: string;
   seconds: number;
   cue: string;
+  mediaUrl?: string;
 }
 
 export interface RetestBenchmarkDef {
@@ -126,10 +127,12 @@ export const WARMUP_ITEMS: WarmupCoolDownItem[] = [
   {
     id: "warmup-1",
     order: 1,
-    name: "Arm Circles",
-    durationOrReps: "20 sec each direction",
+    name: "Cat-Cow & Thoracic Mobility",
+    durationOrReps: "40 sec controlled flow",
     seconds: 40,
-    cue: "Keep ribs tucked; draw wide controlled circles forward for 20s, then backward for 20s.",
+    cue: "Alternate arching and flexing through your mid-back on steady nasal breaths to mobilize spine and shoulders.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/video/upload/v1796149848/transform8/abs/abs-exercise-100-mp4.mp4",
   },
   {
     id: "warmup-2",
@@ -138,30 +141,38 @@ export const WARMUP_ITEMS: WarmupCoolDownItem[] = [
     durationOrReps: "10 reps, slow",
     seconds: 35,
     cue: "Lower for 2 seconds, pause 1 second at the bottom to open hips and ankles.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/video/upload/v1796150458/transform8/legs/legs-exercise-033-mp4.mp4",
   },
   {
     id: "warmup-3",
     order: 3,
-    name: "Walking Knee Hug",
-    durationOrReps: "10 steps each leg",
+    name: "Glute Bridge Activation",
+    durationOrReps: "12 controlled reps",
     seconds: 40,
-    cue: "Pull knee smoothly toward chest while standing tall on your grounded leg.",
+    cue: "Drive through heels, squeeze glutes at lockout for 1 second, and keep ribs stacked.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/image/upload/v1796150421/transform8/legs/glute-bridge-gif.gif",
   },
   {
     id: "warmup-4",
     order: 4,
-    name: "Inchworm to Push-Up",
-    durationOrReps: "5 reps",
+    name: "Quadruped Neck & T-Spine Opener",
+    durationOrReps: "45 sec",
     seconds: 45,
-    cue: "Hinge at hips, walk hands out to high plank, perform 1 clean push-up, and walk back.",
+    cue: "Press floor away gently while mobilizing upper back and shoulder blades before pressing or pulling.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/video/upload/v1796149758/transform8/abs/abs-exercise-009-mp4.mp4",
   },
   {
     id: "warmup-5",
     order: 5,
-    name: "Jumping Jacks",
+    name: "Mountain Climber Pulse",
     durationOrReps: "30 sec",
     seconds: 30,
-    cue: "Light on the balls of your feet; raise heart rate and get warm before Set 1.",
+    cue: "Brisk, light knee drives under a rigid plank to elevate heart rate before Set 1.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/image/upload/v1796149862/transform8/abs/mountain-climber-gif.gif",
   },
 ];
 
@@ -169,42 +180,50 @@ export const COOLDOWN_ITEMS: WarmupCoolDownItem[] = [
   {
     id: "cooldown-1",
     order: 1,
-    name: "Standing Quad Stretch",
+    name: "Wall Thoracic & Shoulder Stretch",
+    durationOrReps: "45 sec",
+    seconds: 45,
+    cue: "Hands braced on wall, sink chest gently toward the floor to open lats, pecs, and upper spine.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/video/upload/v1796150666/transform8/shoulders/shoulders-exercise-013-mp4.mp4",
+  },
+  {
+    id: "cooldown-2",
+    order: 2,
+    name: "Sphinx Pose Back Extension",
+    durationOrReps: "45 sec",
+    seconds: 45,
+    cue: "Prop comfortably on forearms, relax glutes, and breathe deeply into your ribcage.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/video/upload/v1796150127/transform8/back/back-exercise-093-mp4.mp4",
+  },
+  {
+    id: "cooldown-3",
+    order: 3,
+    name: "Seated Ankle & Calf Mobility",
+    durationOrReps: "30 sec each side",
+    seconds: 60,
+    cue: "Move slowly through full plantar/dorsiflexion to release lower-leg stiffness after squats or carries.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/video/upload/v1796149756/transform8/abs/abs-exercise-004-mp4.mp4",
+  },
+  {
+    id: "cooldown-4",
+    order: 4,
+    name: "Standing Quad & Hip Flexor Stretch",
     durationOrReps: "30 sec each side",
     seconds: 60,
     cue: "Keep knees side-by-side and gently tuck your pelvis to lengthen the front thigh.",
   },
   {
-    id: "cooldown-2",
-    order: 2,
-    name: "Seated Hamstring Reach",
-    durationOrReps: "30 sec each side",
-    seconds: 60,
-    cue: "Hinge forward from the hips with a long spine rather than rounding the lower back.",
-  },
-  {
-    id: "cooldown-3",
-    order: 3,
-    name: "Chest Doorway Stretch",
-    durationOrReps: "30 sec each side",
-    seconds: 60,
-    cue: "Forearm against doorway or rack at 90°, gently lean forward until chest opens.",
-  },
-  {
-    id: "cooldown-4",
-    order: 4,
-    name: "Cross-Body Shoulder Stretch",
-    durationOrReps: "30 sec each side",
-    seconds: 60,
-    cue: "Pull arm gently across chest below chin height while keeping shoulder blade down.",
-  },
-  {
     id: "cooldown-5",
     order: 5,
-    name: "Child's Pose",
+    name: "Prone Spinal Decompression",
     durationOrReps: "45 sec, breathe slowly",
     seconds: 45,
-    cue: "Sink hips toward heels, reach fingertips long, and take 5–6 slow nasal breaths.",
+    cue: "Lengthen through the spine and take 5–6 slow nasal breaths to down-regulate after heavy sets.",
+    mediaUrl:
+      "https://res.cloudinary.com/dz4jlx2rr/video/upload/v1796150125/transform8/back/back-exercise-094-mp4.mp4",
   },
 ];
 
@@ -314,7 +333,7 @@ export const WORKOUT_DAYS: WorkoutDayDefinition[] = [
         bodyPart: "Legs",
         home: {
           name: "Bodyweight Squat",
-          suggestedAssetFilename: "Squat 3.gif",
+          suggestedAssetFilename: "Legs Exercise 033.mp4",
           metricType: "reps",
         },
         gym: {

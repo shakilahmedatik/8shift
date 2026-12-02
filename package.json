@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test tests/*.test.ts",
     "upload:cloudinary": "tsx scripts/upload-cloudinary.ts",
     "seed:program": "tsx scripts/seed-program.ts",
     "enrich:assets": "tsx scripts/enrich-assets.ts",

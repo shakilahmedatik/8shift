@@ -41,6 +41,7 @@ export interface IProgramTemplate {
     | "strength"
     | "calisthenics"
     | "conditioning"
+    | "mobility"
     | "custom";
   difficulty: "beginner" | "intermediate" | "advanced";
   weeks: number;
@@ -109,6 +110,7 @@ const ProgramTemplateSchema = new Schema<IProgramTemplate>(
         "strength",
         "calisthenics",
         "conditioning",
+        "mobility",
         "custom",
       ],
       default: "transformation",

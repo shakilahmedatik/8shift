@@ -3,12 +3,15 @@ import type { AssetDifficulty, AssetMetricType } from "@/models/ExerciseAsset";
 export interface SwapCandidate {
   _id: string;
   name: string;
+  canonicalSlug?: string;
   bodyPart: string;
   primaryMuscle?: string;
   secondaryMuscles?: string[];
   movementPattern?: string;
   equipment?: string[];
   difficulty?: AssetDifficulty;
+  progressionLevel?: number;
+  clipType?: string;
   environment?: string;
   metricType?: AssetMetricType;
   jointStress?: string[];
@@ -22,6 +25,7 @@ export interface RankedSwapResult extends SwapCandidate {
   matchReasons: string[];
   jointCaution?: string;
   equipmentMatch: boolean;
+  variantCount?: number;
 }
 
 export interface SmartSwapRequest {
@@ -35,11 +39,23 @@ export interface SmartSwapRequest {
   jointSafeOnly?: boolean;
 }
 
+export function matchesUserEquipment(
+  exerciseEquipment?: string[],
+  userEquipmentAccess?: string[]
+): boolean {
+  const userEq = new Set((userEquipmentAccess || []).map((e) => e.toLowerCase()));
+  if (userEq.size === 0) return true;
+  const requiredEq = (exerciseEquipment || [])
+    .map((e) => e.toLowerCase())
+    .filter((e) => e !== "bodyweight");
+  if (requiredEq.length === 0) return true;
+  return requiredEq.every((e) => userEq.has(e));
+}
+
 export function rankSmartSwaps(
   candidates: SwapCandidate[],
   req: SmartSwapRequest
 ): RankedSwapResult[] {
-  const userEq = new Set((req.equipmentAccess || []).map((e) => e.toLowerCase()));
   const excluded = new Set((req.excludedJoints || []).map((j) => j.toLowerCase()));
   const targetBp = (req.bodyPart || "").toLowerCase();
   const targetPattern = (req.movementPattern || "").toLowerCase();
@@ -85,11 +101,7 @@ export function rankSmartSwaps(
     }
 
     const cEq = (c.equipment || []).map((e) => e.toLowerCase());
-    const equipmentMatch =
-      userEq.size === 0 ||
-      cEq.length === 0 ||
-      cEq.some((e) => userEq.has(e)) ||
-      cEq.includes("bodyweight");
+    const equipmentMatch = matchesUserEquipment(cEq, req.equipmentAccess);
 
     if (equipmentMatch) {
       score += 25;

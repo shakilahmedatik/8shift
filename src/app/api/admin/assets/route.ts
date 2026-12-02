@@ -40,9 +40,10 @@ export async function POST(req: NextRequest) {
 
     const asset = await ExerciseAsset.create({
       name: enriched.cleanName,
+      canonicalSlug: enriched.canonicalSlug,
       filename: body.filename || `${enriched.cleanName}.${format}`,
       aliases: Array.isArray(body.aliases) ? body.aliases : enriched.aliases,
-      bodyPart,
+      bodyPart: enriched.correctedBodyPart || bodyPart,
       primaryMuscle: body.primaryMuscle || enriched.primaryMuscle,
       secondaryMuscles: Array.isArray(body.secondaryMuscles)
         ? body.secondaryMuscles
@@ -50,6 +51,12 @@ export async function POST(req: NextRequest) {
       movementPattern: body.movementPattern || enriched.movementPattern,
       equipment: Array.isArray(body.equipment) ? body.equipment : enriched.equipment,
       difficulty: body.difficulty || enriched.difficulty,
+      progressionLevel:
+        typeof body.progressionLevel === "number"
+          ? body.progressionLevel
+          : enriched.progressionLevel,
+      clipType: body.clipType || enriched.clipType,
+      isCanonicalPrimary: true,
       environment: body.environment || enriched.environment,
       metricType: body.metricType || enriched.metricType,
       isUnilateral:

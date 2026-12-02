@@ -1,7 +1,8 @@
 "use client";
 
 import React, { Suspense, useEffect, useState, useMemo, useRef, useCallback } from "react";
-import { useParams, useSearchParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { useParams, useSearchParams } from "next/navigation";
 import {
   Check,
   Clock,
@@ -28,17 +29,38 @@ import {
   LogIn,
   ShieldAlert,
   ShieldCheck,
+  Award,
+  CheckCircle2,
+  Flame,
+  Minus,
+  Copy,
+  Layers,
+  RotateCcw,
+  Download,
+  Share2,
 } from "lucide-react";
 import { useApp, ProgramExerciseDTO, ProgramTemplateDTO } from "@/context/AppContext";
 import { getPhaseForWeek, RPE_SCALE } from "@/lib/program-data";
 import { MediaPreview } from "@/components/MediaPreview";
-import { ExerciseModal } from "@/components/ExerciseModal";
+import {
+  ExerciseModal,
+  ModalProgressionOption,
+  ModalVariantOption,
+} from "@/components/ExerciseModal";
 import { PlateCalculatorModal } from "@/components/PlateCalculatorModal";
 import { GuidedRoutineTimer } from "@/components/GuidedRoutineTimer";
+import { IntervalTimerDock } from "@/components/IntervalTimerDock";
 import {
+  ShareSummaryCardModal,
+  type ShareCardPayload,
+} from "@/components/ShareSummaryCard";
+import {
+  cacheUrlsOffline,
   clearDraft,
   enqueueSessionSync,
+  getGuestSessions,
   loadDraft,
+  loadOnDemandProgram,
   makeDraftKey,
   MetricType,
   OfflineExerciseEntry,
@@ -49,10 +71,15 @@ import {
   SetType,
 } from "@/lib/offline-store";
 import {
+  getExerciseHistorySeries,
+  type AnalyticsSessionInput,
+} from "@/lib/analytics";
+import {
   displayToKg,
   estimateOneRepMax,
   kgToDisplay,
 } from "@/lib/units";
+import { matchesUserEquipment } from "@/lib/smart-swap";
 import type { LastExerciseSnapshot } from "@/app/api/sessions/route";
 
 interface AssetOption {
@@ -62,13 +89,33 @@ interface AssetOption {
   format: "gif" | "mp4" | "jpg" | "png";
   url: string;
   primaryMuscle?: string;
+  secondaryMuscles?: string[];
+  movementPattern?: string;
   equipment?: string[];
   difficulty?: string;
+  jointStress?: string[];
   formCues?: string[];
   metricType?: MetricType;
   matchReasons?: string[];
   jointCaution?: string;
   equipmentMatch?: boolean;
+  variantCount?: number;
+  variants?: ModalVariantOption[];
+}
+
+interface ProgressionBundle {
+  easier: ModalProgressionOption[];
+  harder: ModalProgressionOption[];
+  lateral: ModalProgressionOption[];
+}
+
+type PlayerStageMode = "guided" | "standard" | "pro";
+
+function rpeToRirLabel(rpe?: number | string): string {
+  const num = Number(rpe);
+  if (!Number.isFinite(num) || num <= 0) return "";
+  const rir = Math.max(0, Math.round(10 - num));
+  return `${rir} RIR`;
 }
 
 const SET_TYPE_ORDER: SetType[] = ["working", "warmup", "dropset", "amrap"];
@@ -158,7 +205,6 @@ function createDefaultExerciseEntry(
 function WorkoutPlayerInner() {
   const params = useParams<{ dayId: string }>();
   const searchParams = useSearchParams();
-  const router = useRouter();
   const dayId = decodeURIComponent(params.dayId || "A");
 
   const {
@@ -184,8 +230,18 @@ function WorkoutPlayerInner() {
     useState<ProgramTemplateDTO | null>(null);
 
   useEffect(() => {
-    if (!programKey || activeProgram?.key === programKey) return;
+    if (!programKey) return;
     let active = true;
+    if (programKey === "ondemand") {
+      Promise.resolve().then(() => {
+        const localProgram = loadOnDemandProgram<ProgramTemplateDTO>();
+        if (active && localProgram) setOverrideProgram(localProgram);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    if (activeProgram?.key === programKey) return;
     fetch(`/api/program?key=${encodeURIComponent(programKey)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -198,7 +254,11 @@ function WorkoutPlayerInner() {
   }, [programKey, activeProgram?.key]);
 
   const currentProgram =
-    activeProgram?.key === programKey ? activeProgram : overrideProgram || activeProgram;
+    programKey === "ondemand"
+      ? overrideProgram
+      : activeProgram?.key === programKey
+      ? activeProgram
+      : overrideProgram || activeProgram;
   const totalWeeks = currentProgram?.weeks || 8;
   const isTransform8 = programKey.startsWith("transform8");
 
@@ -225,6 +285,17 @@ function WorkoutPlayerInner() {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [sessionHydratedKey, setSessionHydratedKey] = useState<string>("");
+  const [adaptingAuto, setAdaptingAuto] = useState(false);
+  const [offlineCachedMsg, setOfflineCachedMsg] = useState<string | null>(null);
+  const [allSessions, setAllSessions] = useState<AnalyticsSessionInput[]>([]);
+  const [appliedProgression, setAppliedProgression] = useState<Record<string, boolean>>({});
+  const [workoutSharePayload, setWorkoutSharePayload] = useState<ShareCardPayload | null>(
+    null
+  );
+  const [showShareModal, setShowShareModal] = useState(false);
+  const draftOrSavedLoadedRef = useRef<Record<string, boolean>>({});
+  const autoAdaptAttemptedRef = useRef<Record<string, boolean>>({});
 
   // Previous session ghost history + progression hints
   const [lastByExercise, setLastByExercise] = useState<
@@ -251,22 +322,43 @@ function WorkoutPlayerInner() {
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
-  // Modals
+  // Modals & Asset Coaching Metadata
+  const [stageModeOverride, setStageModeOverride] = useState<PlayerStageMode | null>(null);
+  const defaultStageMode: PlayerStageMode =
+    trainingPrefs.experienceLevel === "beginner"
+      ? "guided"
+      : trainingPrefs.experienceLevel === "advanced"
+      ? "pro"
+      : "standard";
+  const stageMode = stageModeOverride ?? defaultStageMode;
+
+  const [assetMetaByKey, setAssetMetaByKey] = useState<Record<string, AssetOption>>({});
   const [swapTargetIdx, setSwapTargetIdx] = useState<number | null>(null);
-  const [swapMode, setSwapMode] = useState<"smart" | "library">("smart");
+  const [swapMode, setSwapMode] = useState<"smart" | "progressions" | "library">("smart");
   const [jointSafeOnly, setJointSafeOnly] = useState(true);
   const [swapQuery, setSwapQuery] = useState("");
   const [swapAssets, setSwapAssets] = useState<AssetOption[]>([]);
+  const [swapProgressions, setSwapProgressions] = useState<ProgressionBundle>({
+    easier: [],
+    harder: [],
+    lateral: [],
+  });
   const [calcTarget, setCalcTarget] = useState<{
     name: string;
     weightKg: number;
     reps: number;
   } | null>(null);
   const [fullscreenEx, setFullscreenEx] = useState<{
+    exIdx: number;
     name: string;
     url?: string;
     bodyPart?: string;
   } | null>(null);
+  const [modalProgressions, setModalProgressions] = useState<ProgressionBundle>({
+    easier: [],
+    harder: [],
+    lateral: [],
+  });
 
   const startTimeRef = useRef<number>(0);
   useEffect(() => {
@@ -297,6 +389,133 @@ function WorkoutPlayerInner() {
 
   const exercisesState = exercisesOverride ?? defaultExercises;
 
+  // Batch hydrate asset metadata (formCues, muscles, variants, jointStress)
+  const assetLookupKey = useMemo(
+    () =>
+      exercisesState
+        .map((e) => `${e.exerciseName}::${e.assetUrl || ""}`)
+        .join("|"),
+    [exercisesState]
+  );
+
+  useEffect(() => {
+    if (!assetLookupKey) return;
+    let active = true;
+    const names = Array.from(
+      new Set(exercisesState.map((e) => e.exerciseName).filter(Boolean))
+    );
+    const urls = Array.from(
+      new Set(exercisesState.map((e) => e.assetUrl).filter((u): u is string => Boolean(u)))
+    );
+    if (names.length === 0 && urls.length === 0) return;
+
+    const p = new URLSearchParams();
+    if (names.length > 0) p.set("names", names.join("||"));
+    if (urls.length > 0) p.set("urls", urls.join("||"));
+
+    fetch(`/api/assets?${p.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !Array.isArray(d?.assets)) return;
+        const map: Record<string, AssetOption> = {};
+        for (const a of d.assets as AssetOption[]) {
+          if (a.url) map[a.url] = a;
+          if (a.name) map[a.name.toLowerCase()] = a;
+          for (const v of a.variants || []) {
+            if (v.url) map[v.url] = a;
+          }
+        }
+        setAssetMetaByKey(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assetLookupKey]);
+
+  const getExerciseMeta = useCallback(
+    (ex: OfflineExerciseEntry): AssetOption | undefined =>
+      (ex.assetUrl ? assetMetaByKey[ex.assetUrl] : undefined) ||
+      assetMetaByKey[ex.exerciseName.toLowerCase()],
+    [assetMetaByKey]
+  );
+
+  const getAdaptReason = useCallback(
+    (ex: OfflineExerciseEntry, exIdx: number): string | null => {
+      if (ex.autoAdaptedFrom) return null;
+      const def = dayTemplate?.exercises[exIdx];
+      const meta = getExerciseMeta(ex);
+      const excluded = trainingPrefs.excludedJoints.map((j) => j.toLowerCase());
+      const jointStress = def?.jointStress?.length
+        ? def.jointStress
+        : meta?.jointStress || [];
+      const jointConflicts = jointStress.filter((j) =>
+        excluded.includes(j.toLowerCase())
+      );
+      if (jointConflicts.length > 0) {
+        return `${jointConflicts[0]} protection`;
+      }
+      if (
+        trainingPrefs.equipmentAccess.length > 0 &&
+        meta?.equipment &&
+        meta.equipment.length > 0 &&
+        !matchesUserEquipment(meta.equipment, trainingPrefs.equipmentAccess)
+      ) {
+        return "Matches your gear";
+      }
+      return null;
+    },
+    [
+      dayTemplate?.exercises,
+      getExerciseMeta,
+      trainingPrefs.equipmentAccess,
+      trainingPrefs.excludedJoints,
+    ]
+  );
+
+  const conflictIndices = useMemo(
+    () =>
+      exercisesState
+        .map((ex, idx) => ({ idx, reason: getAdaptReason(ex, idx) }))
+        .filter((x): x is { idx: number; reason: string } => Boolean(x.reason)),
+    [exercisesState, getAdaptReason]
+  );
+
+  // Compute dynamic superset groups (honors explicit def.supersetGroup, or TRANSFORM8 5A/5B fallback)
+  const supersetMeta = useMemo(() => {
+    const groups = new Map<string, number[]>();
+    const defs = dayTemplate?.exercises || [];
+    const hasExplicit = defs.some((d) => Boolean(d.supersetGroup));
+
+    exercisesState.forEach((_, idx) => {
+      const explicit = defs[idx]?.supersetGroup;
+      const gKey = hasExplicit
+        ? explicit || ""
+        : isTransform8 && phase.hasSupersetLastTwo && exercisesState.length >= 6 && idx >= 4
+        ? "5"
+        : "";
+      if (gKey) {
+        const list = groups.get(gKey) || [];
+        list.push(idx);
+        groups.set(gKey, list);
+      }
+    });
+
+    const byIndex = new Map<number, { groupKey: string; label: string; isLast: boolean }>();
+    for (const [gKey, indices] of groups.entries()) {
+      indices.forEach((exIdx, pos) => {
+        const letter = String.fromCharCode(65 + pos);
+        byIndex.set(exIdx, {
+          groupKey: gKey,
+          label: `${gKey}${letter}`,
+          isLast: pos === indices.length - 1,
+        });
+      });
+    }
+    return { groups, byIndex };
+  }, [dayTemplate?.exercises, exercisesState, isTransform8, phase.hasSupersetLastTwo]);
+
   // Hydrate from local draft first, then server session/history
   useEffect(() => {
     if (!dayTemplate) return;
@@ -304,22 +523,50 @@ function WorkoutPlayerInner() {
 
     const local = loadDraft(draftKey);
     if (local && local.exercises?.length) {
+      draftOrSavedLoadedRef.current[draftKey] = true;
+      const upgradedExercises = local.exercises.map((item, idx) => {
+        const def = dayTemplate.exercises[idx];
+        if (
+          def &&
+          item.exerciseName === "Bodyweight Squat" &&
+          item.assetUrl?.includes("squat-3-gif") &&
+          def.homeAssetUrl
+        ) {
+          return { ...item, assetUrl: def.homeAssetUrl };
+        }
+        return item;
+      });
       Promise.resolve().then(() => {
         if (!active) return;
-        setExercisesOverride(local.exercises);
+        setExercisesOverride(upgradedExercises);
         setWarmupDone(local.warmupDone || {});
         setCooldownDone(local.cooldownDone || {});
         setSessionRpe(local.sessionRpe || 7);
         setNotes(local.notes || "");
+        setSessionHydratedKey(draftKey);
       });
     }
 
-    if (!firebaseUser) return () => { active = false; };
+    if (!firebaseUser || programKey === "ondemand") {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setAllSessions(getGuestSessions());
+        if (!(local && local.exercises?.length)) {
+          setSessionHydratedKey(draftKey);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
 
-    authFetch(`/api/sessions?programKey=${encodeURIComponent(programKey)}`)
+    authFetch("/api/sessions")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
+        if (Array.isArray(data.sessions)) {
+          setAllSessions(data.sessions);
+        }
         if (data.lastByExercise) {
           setLastByExercise(data.lastByExercise);
         }
@@ -334,6 +581,7 @@ function WorkoutPlayerInner() {
             s.dayId === (dayTemplate.dayId || dayId)
         );
         if (existing && existing.exercises?.length) {
+          draftOrSavedLoadedRef.current[draftKey] = true;
           setExercisesOverride(
             dayTemplate.exercises.map((ex) => {
               const savedEx = existing.exercises.find(
@@ -368,7 +616,10 @@ function WorkoutPlayerInner() {
           setExercisesOverride(null);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setSessionHydratedKey(draftKey);
+      });
 
     return () => {
       active = false;
@@ -431,6 +682,99 @@ function WorkoutPlayerInner() {
       notes,
     ]
   );
+
+  const adaptExercisesForProfile = useCallback(
+    async (persistToDraft = true) => {
+      if (!dayTemplate || conflictIndices.length === 0) return;
+      setAdaptingAuto(true);
+      try {
+        const usedNames = new Set(
+          exercisesState.map((e) => e.exerciseName.toLowerCase())
+        );
+        const next = [...exercisesState];
+        let changed = 0;
+
+        for (const { idx, reason } of conflictIndices) {
+          const ex = next[idx];
+          const def = dayTemplate.exercises[idx];
+          const meta = getExerciseMeta(ex);
+          const bp = def?.bodyPart || meta?.bodyPart || "";
+          const p = new URLSearchParams({
+            stage: trainingPrefs.experienceLevel,
+            mode: sessionMode,
+            jointSafeOnly: "true",
+          });
+          if (bp) p.set("bodyPart", bp);
+          if (meta?.movementPattern || def?.movementPattern) {
+            p.set("movementPattern", meta?.movementPattern || def?.movementPattern || "");
+          }
+          if (meta?.primaryMuscle) p.set("primaryMuscle", meta.primaryMuscle);
+          if (trainingPrefs.equipmentAccess.length > 0) {
+            p.set("equipment", trainingPrefs.equipmentAccess.join(","));
+          }
+          if (trainingPrefs.excludedJoints.length > 0) {
+            p.set("excludeJoints", trainingPrefs.excludedJoints.join(","));
+          }
+
+          const res = await fetch(`/api/assets/smart-swap?${p.toString()}`);
+          if (!res.ok) continue;
+          const data = await res.json();
+          const candidate: AssetOption | undefined = (data.swaps || []).find(
+            (c: AssetOption) =>
+              !usedNames.has(c.name.toLowerCase()) && c.equipmentMatch !== false
+          );
+          if (!candidate) continue;
+
+          usedNames.add(candidate.name.toLowerCase());
+          const nextMetric = candidate.metricType || ex.metricType;
+          next[idx] = {
+            ...ex,
+            exerciseName: candidate.name,
+            assetUrl: candidate.url,
+            metricType: nextMetric,
+            autoAdaptedFrom: {
+              exerciseName: ex.exerciseName,
+              assetUrl: ex.assetUrl,
+              reason,
+            },
+          };
+          changed += 1;
+        }
+
+        if (changed > 0) {
+          setExercisesOverride(next);
+          if (persistToDraft) persistDraft(next);
+        }
+      } catch {
+        // leave unchanged on offline/network miss
+      } finally {
+        setAdaptingAuto(false);
+      }
+    },
+    [
+      conflictIndices,
+      dayTemplate,
+      exercisesState,
+      getExerciseMeta,
+      persistDraft,
+      sessionMode,
+      trainingPrefs.equipmentAccess,
+      trainingPrefs.excludedJoints,
+      trainingPrefs.experienceLevel,
+    ]
+  );
+
+  // Automatic non-destructive gear/joint adaptation on fresh un-started sessions
+  useEffect(() => {
+    if (!dayTemplate || !draftKey) return;
+    if (sessionHydratedKey !== draftKey) return;
+    if (draftOrSavedLoadedRef.current[draftKey]) return;
+    if (autoAdaptAttemptedRef.current[draftKey]) return;
+    if (conflictIndices.length === 0) return;
+
+    autoAdaptAttemptedRef.current[draftKey] = true;
+    Promise.resolve().then(() => adaptExercisesForProfile(false));
+  }, [dayTemplate, draftKey, sessionHydratedKey, conflictIndices.length, adaptExercisesForProfile]);
 
   // Timestamp-accurate rest timer (survives tab backgrounding)
   useEffect(() => {
@@ -501,17 +845,51 @@ function WorkoutPlayerInner() {
     }
   }
 
-  // Load smart swaps or library assets for swap modal
+  // Load smart swaps, progressions, or library assets for swap modal
   useEffect(() => {
     if (swapTargetIdx === null) return;
     let active = true;
     const exDef = dayTemplate?.exercises[swapTargetIdx];
-    const bp = exDef?.bodyPart || "";
+    const exEntry = exercisesState[swapTargetIdx];
+    const exMeta = exEntry ? getExerciseMeta(exEntry) : undefined;
+    const bp = exDef?.bodyPart || exMeta?.bodyPart || "";
 
-    if (swapMode === "smart") {
+    if (swapMode === "progressions" && exEntry) {
+      const p = new URLSearchParams({
+        name: exEntry.exerciseName,
+        bodyPart: bp,
+      });
+      if (exMeta?.movementPattern || exDef?.movementPattern) {
+        p.set("movementPattern", exMeta?.movementPattern || exDef?.movementPattern || "");
+      }
+      if (exMeta?.primaryMuscle) p.set("primaryMuscle", exMeta.primaryMuscle);
+      if (exMeta?.difficulty) p.set("difficulty", exMeta.difficulty);
+      if (trainingPrefs.equipmentAccess.length > 0) {
+        p.set("equipment", trainingPrefs.equipmentAccess.join(","));
+      }
+      if (jointSafeOnly && trainingPrefs.excludedJoints.length > 0) {
+        p.set("excludeJoints", trainingPrefs.excludedJoints.join(","));
+      }
+
+      fetch(`/api/assets/progressions?${p.toString()}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (active && d) {
+            setSwapProgressions({
+              easier: d.easier || [],
+              harder: d.harder || [],
+              lateral: d.lateral || [],
+            });
+          }
+        })
+        .catch(() => {});
+    } else if (swapMode === "smart") {
       const p = new URLSearchParams();
       if (bp) p.set("bodyPart", bp);
-      if (exDef?.movementPattern) p.set("movementPattern", exDef.movementPattern);
+      if (exMeta?.movementPattern || exDef?.movementPattern) {
+        p.set("movementPattern", exMeta?.movementPattern || exDef?.movementPattern || "");
+      }
+      if (exMeta?.primaryMuscle) p.set("primaryMuscle", exMeta.primaryMuscle);
       if (trainingPrefs.equipmentAccess.length > 0) {
         p.set("equipment", trainingPrefs.equipmentAccess.join(","));
       }
@@ -530,7 +908,7 @@ function WorkoutPlayerInner() {
         })
         .catch(() => {});
     } else {
-      const p = new URLSearchParams({ limit: "24" });
+      const p = new URLSearchParams({ limit: "24", grouped: "true", clipType: "single" });
       if (swapQuery.trim()) p.set("q", swapQuery.trim());
       else if (bp) p.set("bodyPart", bp);
       if (jointSafeOnly && trainingPrefs.excludedJoints.length > 0) {
@@ -554,10 +932,56 @@ function WorkoutPlayerInner() {
     swapQuery,
     jointSafeOnly,
     dayTemplate,
+    exercisesState,
+    getExerciseMeta,
     trainingPrefs.equipmentAccess,
     trainingPrefs.excludedJoints,
     trainingPrefs.experienceLevel,
     sessionMode,
+  ]);
+
+  // Load progressions for fullscreen exercise modal
+  useEffect(() => {
+    if (!fullscreenEx) return;
+    let active = true;
+    const exEntry = exercisesState[fullscreenEx.exIdx];
+    const exMeta = exEntry ? getExerciseMeta(exEntry) : undefined;
+    const exDef = dayTemplate?.exercises[fullscreenEx.exIdx];
+
+    const p = new URLSearchParams({
+      name: fullscreenEx.name,
+      bodyPart: fullscreenEx.bodyPart || exMeta?.bodyPart || "",
+    });
+    if (exMeta?.movementPattern || exDef?.movementPattern) {
+      p.set("movementPattern", exMeta?.movementPattern || exDef?.movementPattern || "");
+    }
+    if (exMeta?.primaryMuscle) p.set("primaryMuscle", exMeta.primaryMuscle);
+    if (exMeta?.difficulty) p.set("difficulty", exMeta.difficulty);
+    if (trainingPrefs.excludedJoints.length > 0) {
+      p.set("excludeJoints", trainingPrefs.excludedJoints.join(","));
+    }
+
+    fetch(`/api/assets/progressions?${p.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d) {
+          setModalProgressions({
+            easier: d.easier || [],
+            harder: d.harder || [],
+            lateral: d.lateral || [],
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [
+    fullscreenEx,
+    exercisesState,
+    getExerciseMeta,
+    dayTemplate?.exercises,
+    trainingPrefs.excludedJoints,
   ]);
 
   const startRest = useCallback((seconds: number, nowMs: number) => {
@@ -579,6 +1003,7 @@ function WorkoutPlayerInner() {
         metricType: nextMetric,
         exerciseName: newMode === "gym" ? def.gymName : def.homeName,
         assetUrl: newMode === "gym" ? def.gymAssetUrl : def.homeAssetUrl,
+        autoAdaptedFrom: undefined,
       };
     });
     setExercisesOverride(next);
@@ -588,6 +1013,58 @@ function WorkoutPlayerInner() {
   function updateExerciseList(next: OfflineExerciseEntry[]) {
     setExercisesOverride(next);
     persistDraft(next);
+  }
+
+  function revertAutoAdapt(exIdx: number) {
+    const ex = exercisesState[exIdx];
+    if (!ex?.autoAdaptedFrom) return;
+    const next = exercisesState.map((item, i) =>
+      i !== exIdx || !item.autoAdaptedFrom
+        ? item
+        : {
+            ...item,
+            exerciseName: item.autoAdaptedFrom.exerciseName,
+            assetUrl: item.autoAdaptedFrom.assetUrl,
+            autoAdaptedFrom: undefined,
+          }
+    );
+    updateExerciseList(next);
+  }
+
+  function revertAllAutoAdapted() {
+    const next = exercisesState.map((item) =>
+      !item.autoAdaptedFrom
+        ? item
+        : {
+            ...item,
+            exerciseName: item.autoAdaptedFrom.exerciseName,
+            assetUrl: item.autoAdaptedFrom.assetUrl,
+            autoAdaptedFrom: undefined,
+          }
+    );
+    updateExerciseList(next);
+  }
+
+  async function handleCacheWorkoutOffline() {
+    const urls: string[] = [];
+    if (programKey && programKey !== "ondemand") {
+      urls.push(`/api/program?key=${encodeURIComponent(programKey)}`);
+    }
+    for (const d of currentProgram?.days || []) {
+      for (const e of d.exercises) {
+        if (e.homeAssetUrl) urls.push(e.homeAssetUrl);
+        if (e.gymAssetUrl) urls.push(e.gymAssetUrl);
+      }
+    }
+    for (const e of exercisesState) {
+      if (e.assetUrl) urls.push(e.assetUrl);
+    }
+    const count = await cacheUrlsOffline(urls);
+    setOfflineCachedMsg(
+      count > 0
+        ? `Cached ${count} track demos & JSON for offline gym use.`
+        : "Offline cache ready once Service Worker activates."
+    );
   }
 
   function updateSet(
@@ -606,11 +1083,113 @@ function WorkoutPlayerInner() {
     updateExerciseList(next);
 
     if (patch.completed === true && nowMs) {
-      const isSupersetFirstHalf = phase.hasSupersetLastTwo && exIdx === 4;
-      if (!isSupersetFirstHalf) {
-        startRest(phase.restSeconds, nowMs);
+      const ssInfo = supersetMeta.byIndex.get(exIdx);
+      const shouldSkipRest = Boolean(ssInfo && !ssInfo.isLast);
+      if (!shouldSkipRest) {
+        const customRest = dayTemplate?.exercises[exIdx]?.restSeconds;
+        startRest(customRest || phase.restSeconds, nowMs);
       }
     }
+  }
+
+  function stepWeight(exIdx: number, setIdx: number, deltaDisplay: number) {
+    const curKg = exercisesState[exIdx]?.sets[setIdx]?.weightKg || 0;
+    const curDisplay = kgToDisplay(curKg, weightUnit);
+    const nextDisplay = Math.max(0, Math.round((curDisplay + deltaDisplay) * 2) / 2);
+    updateSet(exIdx, setIdx, { weightKg: displayToKg(nextDisplay, weightUnit) });
+  }
+
+  function stepReps(exIdx: number, setIdx: number, delta: number) {
+    const cur = exercisesState[exIdx]?.sets[setIdx]?.reps || 0;
+    updateSet(exIdx, setIdx, { reps: Math.max(0, cur + delta) });
+  }
+
+  function copyPrevSet(exIdx: number, setIdx: number) {
+    const ex = exercisesState[exIdx];
+    const prevSnap = ex ? lastByExercise[ex.exerciseId]?.sets[setIdx] : undefined;
+    if (!prevSnap) return;
+    updateSet(exIdx, setIdx, {
+      weightKg: prevSnap.weightKg,
+      reps: prevSnap.reps,
+      ...(typeof prevSnap.durationSec === "number"
+        ? { durationSec: prevSnap.durationSec }
+        : {}),
+      ...(typeof prevSnap.distanceM === "number"
+        ? { distanceM: prevSnap.distanceM }
+        : {}),
+    });
+  }
+
+  function applySuggestedProgression(exIdx: number) {
+    const ex = exercisesState[exIdx];
+    const last = ex ? lastByExercise[ex.exerciseId] : undefined;
+    if (!ex || !last) return;
+
+    const next = exercisesState.map((item, i) => {
+      if (i !== exIdx) return item;
+      return {
+        ...item,
+        sets: item.sets.map((st) => {
+          if (st.completed || st.setType === "warmup") return st;
+          return {
+            ...st,
+            ...(item.metricType === "weight_reps" && last.suggestedWeightKg > 0
+              ? { weightKg: last.suggestedWeightKg }
+              : {}),
+            ...(last.suggestedReps > 0 ? { reps: last.suggestedReps } : {}),
+            ...(item.metricType === "seconds" && last.topDurationSec > 0
+              ? { durationSec: last.topDurationSec + 5 }
+              : {}),
+          };
+        }),
+      };
+    });
+    updateExerciseList(next);
+    setAppliedProgression((prev) => ({ ...prev, [ex.exerciseId]: true }));
+  }
+
+  function addWarmupRamp(exIdx: number) {
+    const ex = exercisesState[exIdx];
+    if (!ex || ex.metricType !== "weight_reps") return;
+    const firstWorking = ex.sets.find((s) => s.setType !== "warmup") || ex.sets[0];
+    const baseKg =
+      firstWorking?.weightKg || lastByExercise[ex.exerciseId]?.suggestedWeightKg || 20;
+    const roundStep = (kg: number) => Math.max(2.5, Math.round((kg / 2.5)) * 2.5);
+    const ramp: OfflineSetEntry[] = [
+      {
+        setNumber: 1,
+        setType: "warmup",
+        metricType: "weight_reps",
+        weightKg: roundStep(baseKg * 0.5),
+        reps: 5,
+        completed: false,
+      },
+      {
+        setNumber: 2,
+        setType: "warmup",
+        metricType: "weight_reps",
+        weightKg: roundStep(baseKg * 0.7),
+        reps: 3,
+        completed: false,
+      },
+      {
+        setNumber: 3,
+        setType: "warmup",
+        metricType: "weight_reps",
+        weightKg: roundStep(baseKg * 0.85),
+        reps: 1,
+        completed: false,
+      },
+    ];
+    const next = exercisesState.map((item, i) => {
+      if (i !== exIdx) return item;
+      const merged = [...ramp, ...item.sets].map((s, idx) => ({
+        ...s,
+        setNumber: idx + 1,
+      }));
+      return { ...item, sets: merged };
+    });
+    updateExerciseList(next);
   }
 
   function cycleSetType(exIdx: number, setIdx: number) {
@@ -737,11 +1316,61 @@ function WorkoutPlayerInner() {
       completed: true,
     };
 
+    const completedHardSets = exercisesState.reduce(
+      (sum, ex) =>
+        sum + ex.sets.filter((st) => st.completed && st.setType !== "warmup").length,
+      0
+    );
+    const totalTonnageKg = exercisesState.reduce(
+      (sum, ex) =>
+        sum +
+        ex.sets
+          .filter((st) => st.completed && st.setType !== "warmup" && st.weightKg > 0 && st.reps > 0)
+          .reduce((sSum, st) => sSum + st.weightKg * st.reps, 0),
+      0
+    );
+    const recapCard: ShareCardPayload = {
+      kind: "workout",
+      athleteName:
+        firebaseUser?.displayName || profile?.displayName || "8Shift Athlete",
+      stageLabel: `${trainingPrefs.experienceLevel} · ${sessionMode} mode`,
+      programName: currentProgram?.name || "8Shift Training",
+      headline: `${dayTemplate?.code || dayId} COMPLETE`,
+      subline: dayTemplate?.title || "Completed Training Session",
+      metrics: [
+        {
+          label: "Hard Sets Logged",
+          value: `${completedHardSets}`,
+          accent: "#A3E635",
+        },
+        {
+          label: "Volume Lifted",
+          value:
+            totalTonnageKg > 0
+              ? `${kgToDisplay(totalTonnageKg, weightUnit).toLocaleString()} ${weightUnit}`
+              : `${exercisesState.length} moves`,
+          accent: "#FFFFFF",
+        },
+        {
+          label: "Duration",
+          value: `${durationMinutes} min`,
+          accent: "#38BDF8",
+        },
+        {
+          label: "Session RPE",
+          value: `RPE ${sessionRpe}`,
+          accent: "#FF4D2D",
+        },
+      ],
+      footerStat: `8Shift Workout Recap · ${now.toISOString().slice(0, 10)}`,
+    };
+
     try {
       if (!firebaseUser) {
         saveGuestSession(payload);
         clearDraft(draftKey);
         refreshPendingSync();
+        setWorkoutSharePayload(recapCard);
         setSavedMsg(
           "Saved locally in Guest Mode! Sign in with Google anytime to sync to the cloud."
         );
@@ -752,6 +1381,7 @@ function WorkoutPlayerInner() {
         enqueueSessionSync(payload);
         clearDraft(draftKey);
         refreshPendingSync();
+        setWorkoutSharePayload(recapCard);
         setSavedMsg(
           "Offline: Workout queued locally and will auto-sync as soon as connection returns."
         );
@@ -765,16 +1395,18 @@ function WorkoutPlayerInner() {
 
       if (res.ok) {
         clearDraft(draftKey);
+        setWorkoutSharePayload(recapCard);
         setSavedMsg("Session saved! Great work.");
-        setTimeout(() => router.push("/"), 1200);
       } else {
         enqueueSessionSync(payload);
         refreshPendingSync();
+        setWorkoutSharePayload(recapCard);
         setSavedMsg("Network issue — workout saved in local sync queue.");
       }
     } catch {
       enqueueSessionSync(payload);
       refreshPendingSync();
+      setWorkoutSharePayload(recapCard);
       setSavedMsg("Connection dropped — workout saved locally for auto-sync.");
     } finally {
       setSaving(false);
@@ -791,9 +1423,26 @@ function WorkoutPlayerInner() {
 
   function renderExerciseCard(ex: OfflineExerciseEntry, exIdx: number) {
     const def = dayTemplate!.exercises[exIdx];
-    const isSuperset = phase.hasSupersetLastTwo && exIdx >= 4;
-    const isMainTempo = phase.has3SecEccentricMainLift && exIdx === 0;
+    const ssInfo = supersetMeta.byIndex.get(exIdx);
+    const isSuperset = Boolean(ssInfo);
+    const isMainTempo = isTransform8 && phase.has3SecEccentricMainLift && exIdx === 0;
     const last = lastByExercise[ex.exerciseId];
+    const meta = getExerciseMeta(ex);
+    const isSwappedFromTemplate = Boolean(
+      ex.autoAdaptedFrom ||
+        (def && ex.exerciseName !== (ex.mode === "gym" ? def.gymName : def.homeName))
+    );
+    const mergedJointStress = isSwappedFromTemplate
+      ? meta?.jointStress || []
+      : def?.jointStress?.length
+      ? def.jointStress
+      : meta?.jointStress || [];
+    const displaySetsCount = def?.targetSets || (isTransform8 ? targetSets : 3);
+    const displayReps = def?.targetReps || (isTransform8 ? phase.reps : "8–12");
+    const displayRest = def?.restSeconds || (isTransform8 ? phase.restSeconds : 75);
+    const displayRpe = def?.targetRpe || (isTransform8 ? phase.rpe : "8");
+    const hasWarmupSets = ex.sets.some((st) => st.setType === "warmup");
+    const weightStepDisplay = weightUnit === "lbs" ? 5 : 2.5;
 
     // Best set e1RM
     const bestSet = ex.sets.reduce<OfflineSetEntry | null>((best, cur) => {
@@ -805,6 +1454,7 @@ function WorkoutPlayerInner() {
     const e1rmDisplay = bestSet
       ? kgToDisplay(estimateOneRepMax(bestSet.weightKg, bestSet.reps), weightUnit)
       : 0;
+    const refE1rmKg = last?.bestE1rmKg || (bestSet ? estimateOneRepMax(bestSet.weightKg, bestSet.reps) : 0);
 
     return (
       <div
@@ -817,7 +1467,7 @@ function WorkoutPlayerInner() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 mb-1">
               <span className="px-2 py-0.5 rounded-md bg-zinc-800 text-[11px] font-black">
-                {isSuperset ? `5${exIdx === 4 ? "A" : "B"}` : `#${exIdx + 1}`}
+                {ssInfo ? ssInfo.label : `#${exIdx + 1}`}
               </span>
               {def?.isFinisher && (
                 <span className="px-2 py-0.5 rounded-md bg-[#FF4D2D]/20 text-[#FF4D2D] text-[10px] font-black">
@@ -846,19 +1496,43 @@ function WorkoutPlayerInner() {
                   Est. 1RM: {e1rmDisplay} {weightUnit}
                 </span>
               )}
+              {meta?.variants && meta.variants.length > 1 && (
+                <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-700 text-zinc-300 text-[10px] font-semibold inline-flex items-center gap-1">
+                  <Layers className="w-2.5 h-2.5 text-lime-400" />
+                  {meta.variants.length} angles
+                </span>
+              )}
             </div>
 
             <h3 className="font-extrabold text-base">{ex.exerciseName}</h3>
 
+            {ex.autoAdaptedFrom && (
+              <div className="mt-1 inline-flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[11px] text-teal-200">
+                <span>
+                  Auto-adapted from <strong>{ex.autoAdaptedFrom.exerciseName}</strong> (
+                  {ex.autoAdaptedFrom.reason})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => revertAutoAdapt(exIdx)}
+                  className="inline-flex items-center gap-0.5 font-bold text-white hover:underline"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                  Revert
+                </button>
+              </div>
+            )}
+
             {/* Per-exercise prescription & Joint caution */}
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-              {(def?.targetReps || def?.restSeconds || def?.targetRpe) && (
-                <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold">
-                  Target: {def.targetSets || targetSets}×{def.targetReps || phase.reps} · Rest{" "}
-                  {def.restSeconds || phase.restSeconds}s · RPE {def.targetRpe || phase.rpe}
-                </span>
-              )}
-              {(def?.jointStress || []).some((j) =>
+              <span className="px-2 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold">
+                Target: {displaySetsCount}×{displayReps} · Rest {displayRest}s · RPE{" "}
+                {displayRpe}
+                {stageMode === "pro" && rpeToRirLabel(displayRpe)
+                  ? ` (${rpeToRirLabel(displayRpe)})`
+                  : ""}
+              </span>
+              {mergedJointStress.some((j) =>
                 trainingPrefs.excludedJoints.includes(j)
               ) && (
                 <button
@@ -873,13 +1547,28 @@ function WorkoutPlayerInner() {
                 >
                   <ShieldAlert className="w-3 h-3" />
                   Joint caution (
-                  {(def?.jointStress || [])
+                  {mergedJointStress
                     .filter((j) => trainingPrefs.excludedJoints.includes(j))
                     .join(", ")}
                   ) — Tap for Safe Swap
                 </button>
               )}
             </div>
+
+            {/* Guided Mode inline coaching cues */}
+            {stageMode === "guided" && meta?.formCues && meta.formCues.length > 0 && (
+              <div className="mt-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-2.5 py-2 space-y-1">
+                {meta.formCues.slice(0, 2).map((cue) => (
+                  <div
+                    key={cue}
+                    className="flex items-start gap-1.5 text-[11px] text-zinc-300"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 text-lime-400 shrink-0 mt-0.5" />
+                    <span>{cue}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Previous session ghost summary & progression target */}
             {last && (
@@ -898,6 +1587,27 @@ function WorkoutPlayerInner() {
                   <TrendingUp className="w-3 h-3" />
                   {last.progressionNote}
                 </span>
+                {(last.readyToProgress ||
+                  last.suggestedWeightKg > last.topWeightKg ||
+                  last.suggestedReps > last.topReps) && (
+                  <button
+                    type="button"
+                    onClick={() => applySuggestedProgression(exIdx)}
+                    className={`px-2 py-0.5 rounded-md font-bold transition ${
+                      appliedProgression[ex.exerciseId]
+                        ? "bg-lime-400/20 text-lime-300 border border-lime-400/40"
+                        : last.readyToProgress
+                        ? "bg-amber-500/20 text-amber-200 border border-amber-500/40 hover:bg-amber-500/30"
+                        : "bg-zinc-900 text-zinc-200 border border-zinc-700 hover:border-lime-400"
+                    }`}
+                  >
+                    {appliedProgression[ex.exerciseId]
+                      ? "Target Applied ✓"
+                      : last.readyToProgress
+                      ? "Apply 2-for-2 Bump"
+                      : "Apply Target"}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -923,6 +1633,7 @@ function WorkoutPlayerInner() {
               type="button"
               onClick={() => {
                 setSwapQuery("");
+                setSwapMode("smart");
                 setSwapTargetIdx(exIdx);
               }}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-semibold hover:border-zinc-500"
@@ -939,9 +1650,10 @@ function WorkoutPlayerInner() {
             type="button"
             onClick={() =>
               setFullscreenEx({
+                exIdx,
                 name: ex.exerciseName,
                 url: ex.assetUrl,
-                bodyPart: def?.bodyPart,
+                bodyPart: def?.bodyPart || meta?.bodyPart,
               })
             }
             className="group relative w-full text-left block"
@@ -951,12 +1663,15 @@ function WorkoutPlayerInner() {
               alt={ex.exerciseName}
               className="w-full h-52 sm:h-64 border border-zinc-800 group-hover:border-[#FF4D2D] transition"
             />
+            <span className="absolute bottom-2.5 left-2.5 px-2 py-1 rounded-lg bg-black/75 text-[10px] font-bold text-zinc-200">
+              Tap for Form Cues &amp; Angles
+            </span>
             <span className="absolute top-2.5 right-2.5 p-2 rounded-xl bg-black/70 text-white opacity-80 group-hover:opacity-100 flex items-center gap-1 text-[11px] font-bold">
               <Maximize2 className="w-3.5 h-3.5" />
             </span>
           </button>
 
-          <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <div className="flex items-center gap-1">
               {(
                 [
@@ -980,14 +1695,29 @@ function WorkoutPlayerInner() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => addSet(exIdx)}
-              className="inline-flex items-center gap-1 text-zinc-400 hover:text-white font-semibold"
-            >
-              <Plus className="w-3 h-3" />
-              Add Set
-            </button>
+            <div className="flex items-center gap-2.5">
+              {stageMode === "pro" &&
+                ex.metricType === "weight_reps" &&
+                !hasWarmupSets && (
+                  <button
+                    type="button"
+                    onClick={() => addWarmupRamp(exIdx)}
+                    className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 font-semibold"
+                    title="Prepend 50%/70%/85% warm-up ramp sets"
+                  >
+                    <Flame className="w-3 h-3" />
+                    + Warm-Up Ramp
+                  </button>
+                )}
+              <button
+                type="button"
+                onClick={() => addSet(exIdx)}
+                className="inline-flex items-center gap-1 text-zinc-400 hover:text-white font-semibold"
+              >
+                <Plus className="w-3 h-3" />
+                Add Set
+              </button>
+            </div>
           </div>
         </div>
 
@@ -999,7 +1729,9 @@ function WorkoutPlayerInner() {
               <>
                 <div className="col-span-3">Weight ({weightUnit})</div>
                 <div className="col-span-3">Reps</div>
-                <div className="col-span-2 text-center">RPE</div>
+                <div className="col-span-2 text-center">
+                  {stageMode === "pro" ? "RPE/RIR" : "RPE"}
+                </div>
               </>
             )}
             {ex.metricType === "reps" && (
@@ -1028,211 +1760,313 @@ function WorkoutPlayerInner() {
             const isHoldingThis =
               holdTarget?.exIdx === exIdx && holdTarget?.setIdx === setIdx;
             const displayW = kgToDisplay(s.weightKg, weightUnit);
+            const prevSetSnap = last?.sets?.[setIdx];
+            const pct1Rm =
+              stageMode === "pro" &&
+              refE1rmKg > 0 &&
+              s.weightKg > 0 &&
+              s.setType !== "warmup"
+                ? Math.min(110, Math.round((s.weightKg / refE1rmKg) * 100))
+                : 0;
+            const setE1rm =
+              s.weightKg > 0 && s.reps > 0 ? estimateOneRepMax(s.weightKg, s.reps) : 0;
+            const isLivePr =
+              Boolean(s.completed) &&
+              s.setType !== "warmup" &&
+              Boolean(last) &&
+              ((ex.metricType === "weight_reps" &&
+                ((s.weightKg > (last?.topWeightKg || 0) && s.reps > 0) ||
+                  (last?.bestE1rmKg ? setE1rm > last.bestE1rmKg : false))) ||
+                (ex.metricType === "reps" && s.reps > (last?.topReps || 0)) ||
+                (ex.metricType === "seconds" &&
+                  (s.durationSec || 0) > (last?.topDurationSec || 0)));
 
             return (
               <div
                 key={`${s.setNumber}-${setIdx}`}
-                className={`grid grid-cols-12 gap-1.5 items-center rounded-xl p-1.5 border transition ${
+                className={`rounded-xl p-1.5 border transition space-y-1 ${
                   s.completed
                     ? "bg-lime-400/10 border-lime-400/30"
                     : "bg-zinc-900/70 border-zinc-800"
                 }`}
               >
-                <div className="col-span-2 flex items-center gap-1 pl-0.5">
-                  <button
-                    type="button"
-                    onClick={() => cycleSetType(exIdx, setIdx)}
-                    className={`px-1.5 py-1 rounded-md text-[11px] font-black ${badge.cls}`}
-                    title="Tap to cycle set type: Working, Warmup, Dropset, AMRAP"
-                  >
-                    {s.setType === "working" ? `#${s.setNumber}` : badge.label}
-                  </button>
-                  {ex.sets.length > 1 && (
+                <div className="grid grid-cols-12 gap-1.5 items-center">
+                  <div className="col-span-2 flex items-center gap-1 pl-0.5">
                     <button
                       type="button"
-                      onClick={() => removeSet(exIdx, setIdx)}
-                      className="text-zinc-600 hover:text-rose-400 p-0.5"
-                      title="Remove set"
+                      onClick={() => cycleSetType(exIdx, setIdx)}
+                      className={`px-1.5 py-1 rounded-md text-[11px] font-black ${badge.cls}`}
+                      title="Tap to cycle set type: Working, Warmup, Dropset, AMRAP"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      {s.setType === "working" ? `#${s.setNumber}` : badge.label}
                     </button>
-                  )}
-                </div>
-
-                {ex.metricType === "weight_reps" && (
-                  <>
-                    <div className="col-span-3">
-                      <input
-                        type="number"
-                        step="0.5"
-                        inputMode="decimal"
-                        value={displayW}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            weightKg: displayToKg(Number(e.target.value), weightUnit),
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1.5 text-sm font-bold text-center"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        value={s.reps}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            reps: Number(e.target.value),
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1.5 text-sm font-bold text-center"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <select
-                        value={s.rpe ?? ""}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            rpe: e.target.value ? Number(e.target.value) : undefined,
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1.5 text-xs font-bold text-center"
-                      >
-                        <option value="">—</option>
-                        {[6, 7, 8, 9, 10].map((v) => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </>
-                )}
-
-                {ex.metricType === "reps" && (
-                  <>
-                    <div className="col-span-5">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        value={s.reps}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            reps: Number(e.target.value),
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      <select
-                        value={s.rpe ?? ""}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            rpe: e.target.value ? Number(e.target.value) : undefined,
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1.5 text-xs font-bold text-center"
-                      >
-                        <option value="">RPE —</option>
-                        {[6, 7, 8, 9, 10].map((v) => (
-                          <option key={v} value={v}>
-                            RPE {v}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </>
-                )}
-
-                {ex.metricType === "seconds" && (
-                  <>
-                    <div className="col-span-4">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        value={s.durationSec ?? 30}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            durationSec: Number(e.target.value),
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
-                      />
-                    </div>
-                    <div className="col-span-4 flex justify-center">
+                    {ex.sets.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => toggleHoldStopwatch(exIdx, setIdx, Date.now())}
-                        className={`w-full py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
-                          isHoldingThis
-                            ? "bg-[#FF4D2D] text-white animate-pulse"
-                            : "bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-zinc-600"
-                        }`}
+                        onClick={() => removeSet(exIdx, setIdx)}
+                        className="text-zinc-600 hover:text-rose-400 p-0.5"
+                        title="Remove set"
                       >
-                        {isHoldingThis ? (
-                          <>
-                            <Square className="w-3 h-3 fill-current" />
-                            {holdElapsed}s
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-3 h-3 fill-current" />
-                            Start
-                          </>
-                        )}
+                        <Trash2 className="w-3 h-3" />
                       </button>
-                    </div>
-                  </>
-                )}
+                    )}
+                  </div>
 
-                {ex.metricType === "distance" && (
-                  <>
-                    <div className="col-span-4">
-                      <input
-                        type="number"
-                        step="0.5"
-                        inputMode="decimal"
-                        value={displayW}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            weightKg: displayToKg(Number(e.target.value), weightUnit),
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
-                      />
-                    </div>
-                    <div className="col-span-4">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        value={s.distanceM ?? 25}
-                        onChange={(e) =>
-                          updateSet(exIdx, setIdx, {
-                            distanceM: Number(e.target.value),
-                          })
-                        }
-                        className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
-                      />
-                    </div>
-                  </>
-                )}
+                  {ex.metricType === "weight_reps" && (
+                    <>
+                      <div className="col-span-3 flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => stepWeight(exIdx, setIdx, -weightStepDisplay)}
+                          className="hidden sm:flex h-8 w-5 items-center justify-center rounded-md bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white"
+                          title={`-${weightStepDisplay} ${weightUnit}`}
+                        >
+                          <Minus className="w-2.5 h-2.5" />
+                        </button>
+                        <input
+                          type="number"
+                          step="0.5"
+                          inputMode="decimal"
+                          value={displayW}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              weightKg: displayToKg(Number(e.target.value), weightUnit),
+                            })
+                          }
+                          className="w-full min-w-0 bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1.5 text-sm font-bold text-center"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => stepWeight(exIdx, setIdx, weightStepDisplay)}
+                          className="hidden sm:flex h-8 w-5 items-center justify-center rounded-md bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white"
+                          title={`+${weightStepDisplay} ${weightUnit}`}
+                        >
+                          <Plus className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                      <div className="col-span-3 flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => stepReps(exIdx, setIdx, -1)}
+                          className="hidden sm:flex h-8 w-5 items-center justify-center rounded-md bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white"
+                          title="-1 rep"
+                        >
+                          <Minus className="w-2.5 h-2.5" />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          value={s.reps}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              reps: Number(e.target.value),
+                            })
+                          }
+                          className="w-full min-w-0 bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1.5 text-sm font-bold text-center"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => stepReps(exIdx, setIdx, 1)}
+                          className="hidden sm:flex h-8 w-5 items-center justify-center rounded-md bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white"
+                          title="+1 rep"
+                        >
+                          <Plus className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                      <div className="col-span-2">
+                        <select
+                          value={s.rpe ?? ""}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              rpe: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1.5 text-xs font-bold text-center"
+                        >
+                          <option value="">—</option>
+                          {[6, 7, 8, 9, 10].map((v) => (
+                            <option key={v} value={v}>
+                              {stageMode === "pro" ? `${v} (${10 - v})` : v}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  )}
 
-                <div className="col-span-2 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateSet(exIdx, setIdx, { completed: !s.completed }, Date.now())
-                    }
-                    className={`h-9 w-9 rounded-lg flex items-center justify-center transition ${
-                      s.completed
-                        ? "bg-lime-400 text-zinc-950"
-                        : "bg-zinc-800 text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    <Check className="w-4 h-4 stroke-[3]" />
-                  </button>
+                  {ex.metricType === "reps" && (
+                    <>
+                      <div className="col-span-5 flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => stepReps(exIdx, setIdx, -1)}
+                          className="h-8 w-7 flex items-center justify-center rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          value={s.reps}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              reps: Number(e.target.value),
+                            })
+                          }
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => stepReps(exIdx, setIdx, 1)}
+                          className="h-8 w-7 flex items-center justify-center rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="col-span-3">
+                        <select
+                          value={s.rpe ?? ""}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              rpe: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1.5 text-xs font-bold text-center"
+                        >
+                          <option value="">RPE —</option>
+                          {[6, 7, 8, 9, 10].map((v) => (
+                            <option key={v} value={v}>
+                              RPE {v}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  )}
+
+                  {ex.metricType === "seconds" && (
+                    <>
+                      <div className="col-span-4">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          value={s.durationSec ?? 30}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              durationSec: Number(e.target.value),
+                            })
+                          }
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
+                        />
+                      </div>
+                      <div className="col-span-4 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => toggleHoldStopwatch(exIdx, setIdx, Date.now())}
+                          className={`w-full py-1.5 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition ${
+                            isHoldingThis
+                              ? "bg-[#FF4D2D] text-white animate-pulse"
+                              : "bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-zinc-600"
+                          }`}
+                        >
+                          {isHoldingThis ? (
+                            <>
+                              <Square className="w-3 h-3 fill-current" />
+                              {holdElapsed}s
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3 h-3 fill-current" />
+                              Start
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {ex.metricType === "distance" && (
+                    <>
+                      <div className="col-span-4">
+                        <input
+                          type="number"
+                          step="0.5"
+                          inputMode="decimal"
+                          value={displayW}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              weightKg: displayToKg(Number(e.target.value), weightUnit),
+                            })
+                          }
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
+                        />
+                      </div>
+                      <div className="col-span-4">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          value={s.distanceM ?? 25}
+                          onChange={(e) =>
+                            updateSet(exIdx, setIdx, {
+                              distanceM: Number(e.target.value),
+                            })
+                          }
+                          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-sm font-bold text-center"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="col-span-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSet(exIdx, setIdx, { completed: !s.completed }, Date.now())
+                      }
+                      className={`h-9 w-9 rounded-lg flex items-center justify-center transition ${
+                        s.completed
+                          ? "bg-lime-400 text-zinc-950"
+                          : "bg-zinc-800 text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      <Check className="w-4 h-4 stroke-[3]" />
+                    </button>
+                  </div>
                 </div>
+
+                {/* Inline Micro-Row: Copy Prev, %1RM (Pro), Live PR */}
+                {(prevSetSnap || pct1Rm > 0 || isLivePr) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px]">
+                    <div className="flex items-center gap-2">
+                      {prevSetSnap && !s.completed && (
+                        <button
+                          type="button"
+                          onClick={() => copyPrevSet(exIdx, setIdx)}
+                          className="inline-flex items-center gap-1 text-zinc-400 hover:text-white font-semibold"
+                        >
+                          <Copy className="w-2.5 h-2.5" />
+                          Copy prev:{" "}
+                          {ex.metricType === "seconds"
+                            ? `${prevSetSnap.durationSec || 30}s`
+                            : prevSetSnap.weightKg > 0
+                            ? `${kgToDisplay(prevSetSnap.weightKg, weightUnit)}${weightUnit}×${prevSetSnap.reps}`
+                            : `${prevSetSnap.reps} reps`}
+                        </button>
+                      )}
+                      {pct1Rm > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-bold">
+                          {pct1Rm}% 1RM
+                        </span>
+                      )}
+                    </div>
+                    {isLivePr && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-black">
+                        <Award className="w-3 h-3" />
+                        NEW PR!
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1241,14 +2075,26 @@ function WorkoutPlayerInner() {
     );
   }
 
-  const hasBlueprintSuperset =
-    isTransform8 && phase.hasSupersetLastTwo && exercisesState.length >= 6;
-  const regularExercises = hasBlueprintSuperset
-    ? exercisesState.slice(0, 4)
-    : exercisesState;
-  const supersetExercises = hasBlueprintSuperset
-    ? exercisesState.slice(4)
-    : [];
+  // Group exercises cleanly into standalone cards + linked superset cards
+  const renderBlocks = (() => {
+    const blocks: { kind: "single" | "superset"; groupKey?: string; indices: number[] }[] = [];
+    const seenGroups = new Set<string>();
+
+    exercisesState.forEach((_, idx) => {
+      const ss = supersetMeta.byIndex.get(idx);
+      if (!ss) {
+        blocks.push({ kind: "single", indices: [idx] });
+      } else if (!seenGroups.has(ss.groupKey)) {
+        seenGroups.add(ss.groupKey);
+        blocks.push({
+          kind: "superset",
+          groupKey: ss.groupKey,
+          indices: supersetMeta.groups.get(ss.groupKey) || [idx],
+        });
+      }
+    });
+    return blocks;
+  })();
 
   return (
     <div className="space-y-5 pb-28">
@@ -1276,12 +2122,28 @@ function WorkoutPlayerInner() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#FF4D2D]">
-              {dayTemplate.code} · {phase.code} {phase.name}
+              {programKey === "ondemand"
+                ? `ON-DEMAND · ${(currentProgram?.difficulty || stageMode).toUpperCase()}`
+                : `${dayTemplate.code} · ${
+                    isTransform8
+                      ? `${phase.code} ${phase.name}`
+                      : `${currentProgram?.name || "Training"} · Week ${week}/${totalWeeks}`
+                  }`}
             </span>
             <h1 className="text-xl font-black">{dayTemplate.title}</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCacheWorkoutOffline}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-lime-400/50 hover:text-lime-300 text-xs font-bold transition"
+              title="Cache this track's demos & JSON for offline gym use"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Offline</span>
+            </button>
+
             <button
               type="button"
               onClick={toggleWakeLock}
@@ -1340,16 +2202,56 @@ function WorkoutPlayerInner() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap gap-2">
-            <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold">
-              {targetSets} Sets × {phase.reps} Reps
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold">
-              Rest: {phase.restLabel}
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-[#FF4D2D]/15 border border-[#FF4D2D]/30 text-[#FF4D2D] font-bold">
-              RPE {phase.rpe}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {isTransform8 ? (
+              <>
+                <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold">
+                  {targetSets} Sets × {phase.reps} Reps
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold">
+                  Rest: {phase.restLabel}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#FF4D2D]/15 border border-[#FF4D2D]/30 text-[#FF4D2D] font-bold">
+                  RPE {phase.rpe}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold capitalize">
+                  {currentProgram?.difficulty || "intermediate"} ·{" "}
+                  {dayTemplate.exercises.length} exercises
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 font-semibold">
+                  {dayTemplate.muscleFocus}
+                </span>
+              </>
+            )}
+
+            <div
+              className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-0.5 text-[11px] font-bold"
+              title="Adjust coaching & metric density"
+            >
+              {(
+                [
+                  { id: "guided", label: "Guided" },
+                  { id: "standard", label: "Standard" },
+                  { id: "pro", label: "Pro" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setStageModeOverride(m.id)}
+                  className={`px-2 py-0.5 rounded-md transition ${
+                    stageMode === m.id
+                      ? "bg-[#FF4D2D] text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {draftSavedAt && (
@@ -1358,6 +2260,46 @@ function WorkoutPlayerInner() {
             </span>
           )}
         </div>
+
+        {(conflictIndices.length > 0 ||
+          exercisesState.some((e) => Boolean(e.autoAdaptedFrom)) ||
+          offlineCachedMsg) && (
+          <div className="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {conflictIndices.length > 0 && (
+                <button
+                  type="button"
+                  disabled={adaptingAuto}
+                  onClick={() => adaptExercisesForProfile(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-500/20 border border-teal-500/40 text-teal-200 font-bold hover:bg-teal-500/30 transition disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  {adaptingAuto
+                    ? "Adapting..."
+                    : `Auto-Adapt ${conflictIndices.length} Exercise${
+                        conflictIndices.length > 1 ? "s" : ""
+                      } for Gear & Joints`}
+                </button>
+              )}
+              {exercisesState.some((e) => Boolean(e.autoAdaptedFrom)) && (
+                <button
+                  type="button"
+                  onClick={revertAllAutoAdapted}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 font-semibold hover:text-white transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Revert Auto-Adapted (
+                  {exercisesState.filter((e) => Boolean(e.autoAdaptedFrom)).length})
+                </button>
+              )}
+            </div>
+            {offlineCachedMsg && (
+              <span className="text-[11px] text-lime-300 font-semibold">
+                {offlineCachedMsg}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Warm-Up Accordion + Guided Timer */}
@@ -1416,29 +2358,41 @@ function WorkoutPlayerInner() {
         )}
       </div>
 
-      {/* Regular Exercises */}
+      {/* Dynamic Exercises & Linked Supersets */}
       <div className="space-y-4">
-        {regularExercises.map((ex, idx) => renderExerciseCard(ex, idx))}
+        {renderBlocks.map((block) =>
+          block.kind === "single" ? (
+            renderExerciseCard(exercisesState[block.indices[0]], block.indices[0])
+          ) : (
+            <section
+              key={`ss-${block.groupKey}`}
+              className="rounded-2xl border-2 border-[#FF4D2D]/50 bg-[#FF4D2D]/5 p-3 sm:p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <div>
+                  <span className="px-2 py-0.5 rounded-md bg-[#FF4D2D] text-white text-[10px] font-black uppercase">
+                    Linked Superset ·{" "}
+                    {block.indices
+                      .map((idx) => supersetMeta.byIndex.get(idx)?.label)
+                      .join(" ↔ ")}
+                  </span>
+                  <p className="text-xs text-zinc-300 mt-1">
+                    Alternate sets back-to-back — rest timer fires after completing the final move in the group.
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-3">
+                {block.indices.map((idx) =>
+                  renderExerciseCard(exercisesState[idx], idx)
+                )}
+              </div>
+            </section>
+          )
+        )}
       </div>
 
-      {/* True Linked Superset Group (Phases 2-4) */}
-      {supersetExercises.length > 0 && (
-        <section className="rounded-2xl border-2 border-[#FF4D2D]/50 bg-[#FF4D2D]/5 p-3 sm:p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <div>
-              <span className="px-2 py-0.5 rounded-md bg-[#FF4D2D] text-white text-[10px] font-black uppercase">
-                Linked Superset · 5A ↔ 5B
-              </span>
-              <p className="text-xs text-zinc-300 mt-1">
-                Alternate 1 set of 5A immediately into 1 set of 5B — rest timer fires after 5B.
-              </p>
-            </div>
-          </div>
-          <div className="space-y-3">
-            {supersetExercises.map((ex, offset) => renderExerciseCard(ex, 4 + offset))}
-          </div>
-        </section>
-      )}
+      {/* Conditioning / Interval Timer Dock */}
+      <IntervalTimerDock onBeep={playBeep} onVibrate={vibratePulse} />
 
       {/* Cool-Down Accordion + Guided Timer */}
       <div className="rounded-2xl border border-zinc-800 bg-[#131318] overflow-hidden">
@@ -1542,13 +2496,33 @@ function WorkoutPlayerInner() {
         />
 
         {savedMsg && (
-          <div className="rounded-xl bg-lime-400/15 border border-lime-400/30 p-3 text-xs font-bold text-lime-300 flex items-center gap-2">
-            {isOnline ? (
-              <Sparkles className="w-4 h-4 shrink-0" />
-            ) : (
-              <CloudOff className="w-4 h-4 shrink-0" />
-            )}
-            <span>{savedMsg}</span>
+          <div className="rounded-xl bg-lime-400/15 border border-lime-400/30 p-3 text-xs font-bold text-lime-300 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {isOnline ? (
+                <Sparkles className="w-4 h-4 shrink-0" />
+              ) : (
+                <CloudOff className="w-4 h-4 shrink-0" />
+              )}
+              <span>{savedMsg}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {workoutSharePayload && (
+                <button
+                  type="button"
+                  onClick={() => setShowShareModal(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 border border-lime-400/40 text-lime-200 hover:bg-zinc-800"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  Share Recap
+                </button>
+              )}
+              <Link
+                href="/"
+                className="px-2.5 py-1 rounded-lg bg-lime-400 text-zinc-950 font-black"
+              >
+                Dashboard
+              </Link>
+            </div>
           </div>
         )}
 
@@ -1661,6 +2635,17 @@ function WorkoutPlayerInner() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setSwapMode("progressions")}
+                  className={`px-3 py-1 rounded-lg transition ${
+                    swapMode === "progressions"
+                      ? "bg-[#FF4D2D] text-white"
+                      : "text-zinc-400"
+                  }`}
+                >
+                  Easier / Harder
+                </button>
+                <button
+                  type="button"
                   onClick={() => setSwapMode("library")}
                   className={`px-3 py-1 rounded-lg transition ${
                     swapMode === "library"
@@ -1686,74 +2671,140 @@ function WorkoutPlayerInner() {
               )}
             </div>
 
-            <div className="relative">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={swapQuery}
-                onChange={(e) => setSwapQuery(e.target.value)}
-                placeholder="Refine swap (e.g. Goblet, Cable, Machine)..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs"
-              />
-            </div>
+            {swapMode !== "progressions" && (
+              <div className="relative">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={swapQuery}
+                  onChange={(e) => setSwapQuery(e.target.value)}
+                  placeholder="Refine swap (e.g. Goblet, Cable, Machine)..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs"
+                />
+              </div>
+            )}
 
-            <div className="overflow-y-auto grid grid-cols-2 gap-2.5 pr-1">
-              {swapAssets.map((a) => (
-                <button
-                  key={a._id}
-                  type="button"
-                  onClick={() => {
-                    const next = exercisesState.map((ex, idx) =>
-                      idx === swapTargetIdx
-                        ? {
-                            ...ex,
-                            exerciseName: a.name,
-                            assetUrl: a.url,
-                            metricType: a.metricType || ex.metricType,
-                          }
-                        : ex
-                    );
-                    updateExerciseList(next);
-                    setSwapTargetIdx(null);
-                  }}
-                  className="text-left rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-[#FF4D2D] p-2 space-y-1.5 transition"
-                >
-                  <MediaPreview
-                    url={a.url}
-                    alt={a.name}
-                    mode="poster-hover"
-                    className="w-full h-24"
-                  />
-                  <div className="text-xs font-bold line-clamp-1">{a.name}</div>
-                  <div className="text-[10px] text-zinc-400 truncate">
-                    {a.primaryMuscle || a.bodyPart}
-                    {a.equipment?.[0] ? ` · ${a.equipment[0]}` : ""}
+            {swapMode === "progressions" ? (
+              <div className="overflow-y-auto space-y-4 pr-1">
+                {(
+                  [
+                    { title: "Easier Regressions", items: swapProgressions.easier, cls: "text-lime-300" },
+                    { title: "Harder Progressions", items: swapProgressions.harder, cls: "text-[#FF4D2D]" },
+                    { title: "Same-Level Alternatives", items: swapProgressions.lateral, cls: "text-sky-300" },
+                  ] as const
+                ).map((group) => (
+                  <div key={group.title} className="space-y-2">
+                    <div className={`text-xs font-black ${group.cls}`}>
+                      {group.title}
+                    </div>
+                    {group.items.length === 0 ? (
+                      <div className="text-[11px] text-zinc-500">
+                        No matches in this tier.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {group.items.map((opt) => (
+                          <button
+                            key={opt._id}
+                            type="button"
+                            onClick={() => {
+                              const next = exercisesState.map((ex, idx) =>
+                                idx === swapTargetIdx
+                                  ? {
+                                      ...ex,
+                                      exerciseName: opt.name,
+                                      assetUrl: opt.url,
+                                      metricType: (opt.metricType as MetricType) || ex.metricType,
+                                    }
+                                  : ex
+                              );
+                              updateExerciseList(next);
+                              setSwapTargetIdx(null);
+                            }}
+                            className="text-left rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-[#FF4D2D] p-2 space-y-1.5 transition"
+                          >
+                            <MediaPreview
+                              url={opt.url}
+                              alt={opt.name}
+                              mode="poster-hover"
+                              className="w-full h-24"
+                            />
+                            <div className="text-xs font-bold line-clamp-1">
+                              {opt.name}
+                            </div>
+                            <div className="text-[10px] text-zinc-400 capitalize truncate">
+                              {opt.difficulty}
+                              {opt.equipment?.[0] ? ` · ${opt.equipment[0]}` : ""}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  {a.matchReasons && a.matchReasons.length > 0 && (
-                    <div className="flex flex-wrap gap-1 pt-0.5">
-                      {a.matchReasons.map((r) => (
-                        <span
-                          key={r}
-                          className="px-1.5 py-0.5 rounded bg-lime-400/15 text-lime-300 text-[9px] font-semibold"
-                        >
-                          {r}
-                        </span>
-                      ))}
+                ))}
+              </div>
+            ) : (
+              <div className="overflow-y-auto grid grid-cols-2 gap-2.5 pr-1">
+                {swapAssets.map((a) => (
+                  <button
+                    key={a._id}
+                    type="button"
+                    onClick={() => {
+                      const next = exercisesState.map((ex, idx) =>
+                        idx === swapTargetIdx
+                          ? {
+                              ...ex,
+                              exerciseName: a.name,
+                              assetUrl: a.url,
+                              metricType: a.metricType || ex.metricType,
+                            }
+                          : ex
+                      );
+                      updateExerciseList(next);
+                      setSwapTargetIdx(null);
+                    }}
+                    className="text-left rounded-xl border border-zinc-800 bg-zinc-900/80 hover:border-[#FF4D2D] p-2 space-y-1.5 transition"
+                  >
+                    <MediaPreview
+                      url={a.url}
+                      alt={a.name}
+                      mode="poster-hover"
+                      className="w-full h-24"
+                    />
+                    <div className="text-xs font-bold line-clamp-1">{a.name}</div>
+                    <div className="text-[10px] text-zinc-400 truncate">
+                      {a.primaryMuscle || a.bodyPart}
+                      {a.equipment?.[0] ? ` · ${a.equipment[0]}` : ""}
+                      {a.variantCount && a.variantCount > 1
+                        ? ` · ${a.variantCount} demos`
+                        : ""}
                     </div>
-                  )}
-                  {a.jointCaution && (
-                    <div className="text-[9px] font-bold text-amber-300">
-                      {a.jointCaution}
-                    </div>
-                  )}
-                </button>
-              ))}
-              {swapAssets.length === 0 && (
-                <div className="col-span-2 py-8 text-center text-xs text-zinc-500">
-                  No matching swaps found. Try switching to All Library or clearing search.
-                </div>
-              )}
-            </div>
+                    {a.matchReasons && a.matchReasons.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {a.matchReasons.map((r) => (
+                          <span
+                            key={r}
+                            className="px-1.5 py-0.5 rounded bg-lime-400/15 text-lime-300 text-[9px] font-semibold"
+                          >
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {a.jointCaution && (
+                      <div className="text-[9px] font-bold text-amber-300">
+                        {a.jointCaution}
+                      </div>
+                    )}
+                  </button>
+                ))}
+                {swapAssets.length === 0 && (
+                  <div className="col-span-2 py-8 text-center text-xs text-zinc-500">
+                    No matching swaps found. Try switching to All Library or clearing search.
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1769,14 +2820,73 @@ function WorkoutPlayerInner() {
         />
       )}
 
-      <ExerciseModal
-        open={Boolean(fullscreenEx)}
-        onClose={() => setFullscreenEx(null)}
-        name={fullscreenEx?.name || ""}
-        url={fullscreenEx?.url}
-        bodyPart={fullscreenEx?.bodyPart}
-        subtitle={`${targetSets} Sets × ${phase.reps} Reps · RPE ${phase.rpe}`}
-      />
+      {(() => {
+        const activeEx = fullscreenEx ? exercisesState[fullscreenEx.exIdx] : undefined;
+        const activeMeta = activeEx ? getExerciseMeta(activeEx) : undefined;
+        const activeDef = fullscreenEx ? dayTemplate.exercises[fullscreenEx.exIdx] : undefined;
+        return (
+          <ExerciseModal
+            open={Boolean(fullscreenEx)}
+            onClose={() => setFullscreenEx(null)}
+            name={fullscreenEx?.name || ""}
+            url={fullscreenEx?.url}
+            bodyPart={fullscreenEx?.bodyPart || activeMeta?.bodyPart}
+            format={activeMeta?.format}
+            primaryMuscle={activeMeta?.primaryMuscle}
+            secondaryMuscles={activeMeta?.secondaryMuscles}
+            movementPattern={activeMeta?.movementPattern || activeDef?.movementPattern}
+            equipment={activeMeta?.equipment}
+            difficulty={activeMeta?.difficulty}
+            jointStress={
+              activeDef?.jointStress?.length
+                ? activeDef.jointStress
+                : activeMeta?.jointStress
+            }
+            formCues={activeMeta?.formCues}
+            variants={activeMeta?.variants}
+            easierOptions={modalProgressions.easier}
+            harderOptions={modalProgressions.harder}
+            history={
+              fullscreenEx
+                ? getExerciseHistorySeries(allSessions, fullscreenEx.name, 6)
+                : undefined
+            }
+            weightUnit={weightUnit}
+            onPickProgression={
+              fullscreenEx
+                ? (opt) => {
+                    const next = exercisesState.map((ex, idx) =>
+                      idx === fullscreenEx.exIdx
+                        ? {
+                            ...ex,
+                            exerciseName: opt.name,
+                            assetUrl: opt.url,
+                            metricType:
+                              (opt.metricType as MetricType) || ex.metricType,
+                          }
+                        : ex
+                    );
+                    updateExerciseList(next);
+                  }
+                : undefined
+            }
+            subtitle={
+              activeDef
+                ? `${activeDef.targetSets || targetSets} Sets × ${
+                    activeDef.targetReps || (isTransform8 ? phase.reps : "8–12")
+                  } Reps · RPE ${activeDef.targetRpe || (isTransform8 ? phase.rpe : "8")}`
+                : `${targetSets} Sets × ${phase.reps} Reps · RPE ${phase.rpe}`
+            }
+          />
+        );
+      })()}
+
+      {showShareModal && workoutSharePayload && (
+        <ShareSummaryCardModal
+          payload={workoutSharePayload}
+          onClose={() => setShowShareModal(false)}
+        />
+      )}
     </div>
   );
 }

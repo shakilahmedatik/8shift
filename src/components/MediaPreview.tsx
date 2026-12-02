@@ -40,20 +40,21 @@ export function MediaPreview({
   const isAnimated = isMp4 || isGif;
   const posterUrl = getMediaPosterUrl(url, 480);
   const optimizedUrl = getOptimizedMediaUrl(url, mode === "poster-hover" ? 480 : 720);
+  const frameBg = isGif ? "bg-white" : "bg-zinc-950";
 
   if (mode === "poster-hover" && isAnimated && posterUrl && !hovered) {
     return (
       <div
         onMouseEnter={() => setHovered(true)}
         onFocus={() => setHovered(true)}
-        className={`relative overflow-hidden rounded-xl bg-zinc-950 ${className}`}
+        className={`relative overflow-hidden rounded-xl border border-zinc-800/80 ${frameBg} ${className}`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={posterUrl}
           alt={alt}
           loading="lazy"
-          className="w-full h-full object-cover"
+          className="w-full h-full object-contain"
         />
         <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-zinc-200 text-[9px] font-bold flex items-center gap-0.5">
           <Play className="w-2.5 h-2.5 fill-current" />
@@ -74,7 +75,7 @@ export function MediaPreview({
         playsInline
         preload="metadata"
         onMouseLeave={() => mode === "poster-hover" && setHovered(false)}
-        className={`object-cover rounded-xl bg-zinc-950 ${className}`}
+        className={`object-contain rounded-xl border border-zinc-800/80 bg-zinc-950 ${className}`}
       />
     );
   }
@@ -86,7 +87,7 @@ export function MediaPreview({
       alt={alt}
       loading="lazy"
       onMouseLeave={() => mode === "poster-hover" && setHovered(false)}
-      className={`object-cover rounded-xl bg-zinc-950 ${className}`}
+      className={`object-contain rounded-xl border border-zinc-800/80 ${frameBg} ${className}`}
     />
   );
 }

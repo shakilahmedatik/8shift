@@ -19,11 +19,14 @@ import {
   Layers,
   Sliders,
   BookOpen,
+  Zap,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { useHydrated } from "@/lib/use-hydrated";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const hydrated = useHydrated();
   const {
     firebaseUser,
     authLoading,
@@ -112,6 +115,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
 
             <Link
+              href="/generate"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#FF4D2D]/40 bg-[#FF4D2D]/15 text-[#FF4D2D] hover:bg-[#FF4D2D]/25 text-[11px] font-bold transition"
+              title="On-Demand & Express Workout Generator"
+            >
+              <Zap className="w-3 h-3" />
+              <span className="hidden sm:inline">Express</span>
+            </Link>
+
+            <Link
               href="/blueprint"
               className="p-1.5 rounded-full border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 transition"
               title="8Shift & TRANSFORM8 Blueprint Hub"
@@ -157,7 +169,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             )}
 
-            {authLoading ? (
+            {!hydrated || authLoading ? (
               <div className="w-8 h-8 rounded-full bg-zinc-800 animate-pulse" />
             ) : firebaseUser ? (
               <button

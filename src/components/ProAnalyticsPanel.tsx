@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   BarChart3,
@@ -8,6 +9,9 @@ import {
   Clock,
   Flame,
   TrendingUp,
+  ShieldAlert,
+  CheckCircle2,
+  Zap,
 } from "lucide-react";
 import {
   computeProAnalytics,
@@ -113,6 +117,58 @@ export function ProAnalyticsPanel({
 
   return (
     <section className="space-y-4">
+      {/* Recovery, Readiness & MRV Deload Banner */}
+      <div
+        className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+          summary.readinessAlert.level === "deload"
+            ? "border-rose-500/40 bg-rose-500/10"
+            : summary.readinessAlert.level === "caution"
+            ? "border-amber-500/40 bg-amber-500/10"
+            : "border-lime-400/30 bg-lime-400/5"
+        }`}
+      >
+        <div className="space-y-1">
+          <div
+            className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${
+              summary.readinessAlert.level === "deload"
+                ? "text-rose-300"
+                : summary.readinessAlert.level === "caution"
+                ? "text-amber-300"
+                : "text-lime-300"
+            }`}
+          >
+            {summary.readinessAlert.level === "optimal" ? (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            ) : (
+              <ShieldAlert className="w-3.5 h-3.5" />
+            )}
+            <span>{summary.readinessAlert.title}</span>
+          </div>
+          <p className="text-xs text-zinc-300">{summary.readinessAlert.detail}</p>
+          {summary.readinessAlert.reasons.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {summary.readinessAlert.reasons.map((r) => (
+                <span
+                  key={r}
+                  className="px-2 py-0.5 rounded-md bg-zinc-900/90 border border-zinc-800 text-[10px] font-semibold text-zinc-300"
+                >
+                  {r}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        {summary.readinessAlert.level !== "optimal" && (
+          <Link
+            href="/generate?goal=mobility&minutes=20"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-lime-400 text-xs font-bold text-lime-300 shrink-0"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            Express Recovery Session
+          </Link>
+        )}
+      </div>
+
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
         <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-3.5">

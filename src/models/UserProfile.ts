@@ -29,6 +29,8 @@ export interface IUserProfile {
   currentCycle: number;
   trainingGoal: TrainingGoal;
   experienceLevel: ExperienceLevel;
+  daysPerWeek?: number;
+  sessionMinutes?: number;
   equipmentAccess: string[];
   excludedJoints: string[];
   activeProgramKey: string;
@@ -74,6 +76,8 @@ const UserProfileSchema = new Schema<IUserProfile>(
       enum: ["beginner", "intermediate", "advanced"],
       default: "beginner",
     },
+    daysPerWeek: { type: Number, default: 4, min: 2, max: 7 },
+    sessionMinutes: { type: Number, default: 45, min: 15, max: 120 },
     equipmentAccess: {
       type: [String],
       default: ["bodyweight", "dumbbell", "bench"],

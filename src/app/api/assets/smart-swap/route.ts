@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { ExerciseAsset } from "@/models/ExerciseAsset";
-import { rankSmartSwaps, SwapCandidate } from "@/lib/smart-swap";
+import { rankSmartSwaps, RankedSwapResult, SwapCandidate } from "@/lib/smart-swap";
+import { canonicalizeExerciseSlug, inferClipType } from "@/lib/asset-taxonomy";
 
 export async function GET(req: NextRequest) {
   try {
@@ -35,6 +36,7 @@ export async function GET(req: NextRequest) {
     const filter: Record<string, unknown> = {
       duplicateOf: { $exists: false },
       needsReview: { $ne: true },
+      clipType: { $nin: ["circuit", "mobility_flow", "exclude"] },
     };
 
     if (q) {
@@ -55,11 +57,15 @@ export async function GET(req: NextRequest) {
       filter.$or = orClauses;
     }
 
-    const candidates = (await ExerciseAsset.find(filter)
-      .limit(180)
+    const rawCandidates = (await ExerciseAsset.find(filter)
+      .limit(240)
       .lean()) as unknown as SwapCandidate[];
 
-    const ranked = rankSmartSwaps(candidates, {
+    const singleCandidates = rawCandidates.filter(
+      (c) => (c.clipType || inferClipType(c.name, c.movementPattern)) === "single"
+    );
+
+    const ranked = rankSmartSwaps(singleCandidates, {
       bodyPart,
       movementPattern,
       primaryMuscle,
@@ -70,8 +76,30 @@ export async function GET(req: NextRequest) {
       jointSafeOnly,
     });
 
+    // Collapse duplicate angles/formats by canonical slug while keeping best demo (prefer mp4)
+    const deduped = new Map<string, RankedSwapResult>();
+    for (const item of ranked) {
+      const slug = item.canonicalSlug || canonicalizeExerciseSlug(item.name);
+      const existing = deduped.get(slug);
+      if (!existing) {
+        deduped.set(slug, { ...item, variantCount: 1 });
+      } else {
+        existing.variantCount = (existing.variantCount || 1) + 1;
+        if (
+          item.score === existing.score &&
+          item.format === "mp4" &&
+          existing.format !== "mp4"
+        ) {
+          deduped.set(slug, {
+            ...item,
+            variantCount: existing.variantCount,
+          });
+        }
+      }
+    }
+
     return NextResponse.json({
-      swaps: ranked.slice(0, 24),
+      swaps: Array.from(deduped.values()).slice(0, 24),
     });
   } catch (err) {
     console.error("GET /api/assets/smart-swap error:", err);

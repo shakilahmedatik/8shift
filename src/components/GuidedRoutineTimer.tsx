@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Play, Pause, SkipForward, CheckCircle2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Play, Pause, SkipForward, CheckCircle2, Volume2, VolumeX } from "lucide-react";
 import type { WarmupCoolDownItem } from "@/lib/program-data";
+import { MediaPreview } from "@/components/MediaPreview";
+import { speakCue, stopSpeechCues } from "@/lib/speech-cues";
 
 interface GuidedRoutineTimerProps {
   title: string;
@@ -22,6 +24,8 @@ export function GuidedRoutineTimer({
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const lastSpokenKeyRef = useRef<string>("");
 
   const currentItem = activeIdx !== null ? items[activeIdx] : null;
 
@@ -47,8 +51,31 @@ export function GuidedRoutineTimer({
     return () => clearInterval(id);
   }, [activeIdx, paused, currentItem, items, onMarkDone, onBeep]);
 
+  useEffect(() => {
+    if (!voiceEnabled || activeIdx === null || paused || !currentItem) return;
+    const halfway = Math.floor(currentItem.seconds / 2);
+    const key = `${activeIdx}:${secondsLeft}`;
+    if (lastSpokenKeyRef.current === key) return;
+
+    if (secondsLeft === currentItem.seconds) {
+      lastSpokenKeyRef.current = key;
+      speakCue(`Starting ${currentItem.name}, ${currentItem.seconds} seconds`, true);
+    } else if (halfway >= 8 && secondsLeft === halfway) {
+      lastSpokenKeyRef.current = key;
+      speakCue("Halfway", true);
+    } else if (secondsLeft >= 1 && secondsLeft <= 3) {
+      lastSpokenKeyRef.current = key;
+      speakCue(String(secondsLeft), true);
+    }
+  }, [activeIdx, paused, secondsLeft, currentItem, voiceEnabled]);
+
+  useEffect(() => {
+    return () => stopSpeechCues();
+  }, []);
+
   function startRoutine() {
     if (items.length === 0) return;
+    lastSpokenKeyRef.current = "";
     setActiveIdx(0);
     setPaused(false);
     setSecondsLeft(items[0].seconds);
@@ -56,6 +83,7 @@ export function GuidedRoutineTimer({
 
   function skipCurrent() {
     if (activeIdx === null || !currentItem) return;
+    lastSpokenKeyRef.current = "";
     onMarkDone(currentItem.id, true);
     const nextIdx = activeIdx + 1;
     if (nextIdx < items.length) {
@@ -64,6 +92,7 @@ export function GuidedRoutineTimer({
     } else {
       setActiveIdx(null);
       setSecondsLeft(0);
+      speakCue(`${title} complete`, voiceEnabled);
     }
   }
 
@@ -71,11 +100,34 @@ export function GuidedRoutineTimer({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-semibold text-zinc-400">
           {items.filter((i) => doneMap[i.id]).length}/{items.length} completed
         </span>
-        {activeIdx === null ? (
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !voiceEnabled;
+              setVoiceEnabled(next);
+              if (!next) stopSpeechCues();
+            }}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold transition ${
+              voiceEnabled
+                ? "border-lime-400/40 bg-lime-400/10 text-lime-300"
+                : "border-zinc-700 bg-zinc-900 text-zinc-400"
+            }`}
+            title="Toggle spoken coaching cues"
+          >
+            {voiceEnabled ? (
+              <Volume2 className="w-3 h-3" />
+            ) : (
+              <VolumeX className="w-3 h-3" />
+            )}
+            <span className="hidden sm:inline">{voiceEnabled ? "Voice On" : "Muted"}</span>
+          </button>
+
+          {activeIdx === null ? (
           <button
             type="button"
             onClick={startRoutine}
@@ -112,21 +164,31 @@ export function GuidedRoutineTimer({
               Next
             </button>
           </div>
-        )}
+          )}
+        </div>
       </div>
 
       {currentItem && (
-        <div className="rounded-xl border border-[#FF4D2D]/50 bg-[#FF4D2D]/10 p-3 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[10px] font-black uppercase tracking-wider text-[#FF4D2D]">
-              Step {currentItem.order} of {items.length} · {currentItem.durationOrReps}
+        <div className="rounded-xl border border-[#FF4D2D]/50 bg-[#FF4D2D]/10 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[#FF4D2D]">
+                Step {currentItem.order} of {items.length} · {currentItem.durationOrReps}
+              </div>
+              <div className="text-sm font-black text-white">{currentItem.name}</div>
+              <p className="text-[11px] text-zinc-300 mt-0.5">{currentItem.cue}</p>
             </div>
-            <div className="text-sm font-black text-white">{currentItem.name}</div>
-            <p className="text-[11px] text-zinc-300 mt-0.5">{currentItem.cue}</p>
+            <div className="text-2xl font-black font-mono text-white shrink-0">
+              {secondsLeft}s
+            </div>
           </div>
-          <div className="text-2xl font-black font-mono text-white shrink-0">
-            {secondsLeft}s
-          </div>
+          {currentItem.mediaUrl && (
+            <MediaPreview
+              url={currentItem.mediaUrl}
+              alt={currentItem.name}
+              className="w-full h-36 border border-zinc-800"
+            />
+          )}
         </div>
       )}
     </div>

@@ -21,6 +21,11 @@ export interface OfflineExerciseEntry {
   assetUrl?: string;
   sets: OfflineSetEntry[];
   notes?: string;
+  autoAdaptedFrom?: {
+    exerciseName: string;
+    assetUrl?: string;
+    reason: string;
+  };
 }
 
 export interface WorkoutDraft {
@@ -70,6 +75,8 @@ export interface GuestTrainingPrefs {
   defaultMode: "home" | "gym";
   trainingGoal: string;
   experienceLevel: "beginner" | "intermediate" | "advanced";
+  daysPerWeek?: number;
+  sessionMinutes?: number;
   equipmentAccess: string[];
   excludedJoints: string[];
   activeProgramKey: string;
@@ -80,6 +87,30 @@ const QUEUE_KEY = "8shift:sync-queue:v2";
 const GUEST_DONE_KEY = "8shift:guest-sessions:v2";
 const GUEST_UNIT_KEY = "8shift:weight-unit:v1";
 const GUEST_PREFS_KEY = "8shift:guest-prefs:v1";
+
+const storeListeners = new Set<() => void>();
+
+export function subscribeOfflineStore(cb: () => void): () => void {
+  storeListeners.add(cb);
+  const onStorage = () => cb();
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+  }
+  return () => {
+    storeListeners.delete(cb);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorage);
+    }
+  };
+}
+
+export function notifyOfflineStore(): void {
+  for (const cb of storeListeners) cb();
+}
+
+export function getPendingSyncCount(): number {
+  return getSyncQueue().length + getGuestSessions().length;
+}
 
 function safeStorage(): Storage | null {
   if (typeof window === "undefined") return null;
@@ -157,6 +188,7 @@ export function enqueueSessionSync(payload: PendingSessionPayload): void {
   existing.push(payload);
   try {
     storage.setItem(QUEUE_KEY, JSON.stringify(existing));
+    notifyOfflineStore();
   } catch {
     // ignore
   }
@@ -170,6 +202,7 @@ export function removeQueuedSession(clientSessionId: string): void {
   );
   try {
     storage.setItem(QUEUE_KEY, JSON.stringify(remaining));
+    notifyOfflineStore();
   } catch {
     // ignore
   }
@@ -201,6 +234,7 @@ export function saveGuestSession(payload: PendingSessionPayload): void {
   existing.push(payload);
   try {
     storage.setItem(GUEST_DONE_KEY, JSON.stringify(existing));
+    notifyOfflineStore();
   } catch {
     // ignore
   }
@@ -211,6 +245,7 @@ export function clearGuestSessions(): void {
   if (!storage) return;
   try {
     storage.removeItem(GUEST_DONE_KEY);
+    notifyOfflineStore();
   } catch {
     // ignore
   }
@@ -227,28 +262,39 @@ export function saveLocalWeightUnit(unit: "kg" | "lbs"): void {
   if (!storage) return;
   try {
     storage.setItem(GUEST_UNIT_KEY, unit);
+    notifyOfflineStore();
   } catch {
     // ignore
   }
 }
 
+export const DEFAULT_GUEST_PREFS: GuestTrainingPrefs = {
+  defaultMode: "home",
+  trainingGoal: "recomp",
+  experienceLevel: "beginner",
+  daysPerWeek: 4,
+  sessionMinutes: 45,
+  equipmentAccess: ["bodyweight", "dumbbell", "bench"],
+  excludedJoints: [],
+  activeProgramKey: "transform8",
+};
+
+let lastGuestPrefsRaw: string | null | undefined;
+let lastGuestPrefsParsed: GuestTrainingPrefs = DEFAULT_GUEST_PREFS;
+
 export function loadGuestPrefs(): GuestTrainingPrefs {
-  const defaults: GuestTrainingPrefs = {
-    defaultMode: "home",
-    trainingGoal: "recomp",
-    experienceLevel: "beginner",
-    equipmentAccess: ["bodyweight", "dumbbell", "bench"],
-    excludedJoints: [],
-    activeProgramKey: "transform8",
-  };
   const storage = safeStorage();
-  if (!storage) return defaults;
+  if (!storage) return DEFAULT_GUEST_PREFS;
   try {
     const raw = storage.getItem(GUEST_PREFS_KEY);
-    if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    if (raw === lastGuestPrefsRaw) return lastGuestPrefsParsed;
+    lastGuestPrefsRaw = raw;
+    lastGuestPrefsParsed = raw
+      ? { ...DEFAULT_GUEST_PREFS, ...JSON.parse(raw) }
+      : DEFAULT_GUEST_PREFS;
+    return lastGuestPrefsParsed;
   } catch {
-    return defaults;
+    return DEFAULT_GUEST_PREFS;
   }
 }
 
@@ -257,7 +303,11 @@ export function saveGuestPrefs(patch: Partial<GuestTrainingPrefs>): GuestTrainin
   const storage = safeStorage();
   if (storage) {
     try {
-      storage.setItem(GUEST_PREFS_KEY, JSON.stringify(merged));
+      const serialized = JSON.stringify(merged);
+      storage.setItem(GUEST_PREFS_KEY, serialized);
+      lastGuestPrefsRaw = serialized;
+      lastGuestPrefsParsed = merged;
+      notifyOfflineStore();
     } catch {
       // ignore
     }
@@ -355,4 +405,46 @@ export function saveGuestSessionsBulk(sessions: PendingSessionPayload[]): void {
   } catch {
     // ignore
   }
+}
+
+const ON_DEMAND_PROGRAM_KEY = "8shift:ondemand-program:v1";
+
+export function saveOnDemandProgram(program: unknown): void {
+  const storage = safeStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(ON_DEMAND_PROGRAM_KEY, JSON.stringify(program));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadOnDemandProgram<T = unknown>(): T | null {
+  const storage = safeStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(ON_DEMAND_PROGRAM_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function cacheUrlsOffline(urls: string[]): Promise<number> {
+  const unique = Array.from(new Set(urls.filter(Boolean)));
+  if (unique.length === 0 || typeof window === "undefined") return 0;
+
+  if ("serviceWorker" in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const worker = reg.active || navigator.serviceWorker.controller;
+      if (worker) {
+        worker.postMessage({ type: "CACHE_URLS", urls: unique });
+        return unique.length;
+      }
+    } catch {
+      // fall through to best-effort fetch
+    }
+  }
+  return 0;
 }

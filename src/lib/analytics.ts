@@ -1,4 +1,5 @@
 import { estimateOneRepMax } from "@/lib/units";
+import { canonicalizeExerciseSlug } from "@/lib/asset-taxonomy";
 import type { IProgramDay } from "@/models/ProgramTemplate";
 import type { ExperienceLevel } from "@/models/UserProfile";
 import type { GuestHabitEntry, SetType, MetricType } from "@/lib/offline-store";
@@ -59,16 +60,42 @@ export const STAGE_VOLUME_LANDMARKS: Record<
   },
 };
 
-const CORE_MUSCLES = [
+export const CORE_MUSCLES = [
   "Chest",
-  "Back",
+  "Lats & Back",
   "Shoulders",
-  "Legs",
-  "Arms",
-  "Abs",
+  "Quads",
+  "Hamstrings",
+  "Glutes",
+  "Calves",
+  "Biceps",
+  "Triceps",
+  "Abs & Core",
 ] as const;
 
 export type MuscleGroup = (typeof CORE_MUSCLES)[number];
+
+export function emptyMuscleRecord(): Record<MuscleGroup, number> {
+  return {
+    Chest: 0,
+    "Lats & Back": 0,
+    Shoulders: 0,
+    Quads: 0,
+    Hamstrings: 0,
+    Glutes: 0,
+    Calves: 0,
+    Biceps: 0,
+    Triceps: 0,
+    "Abs & Core": 0,
+  };
+}
+
+export interface ReadinessAlert {
+  level: "optimal" | "caution" | "deload";
+  title: string;
+  detail: string;
+  reasons: string[];
+}
 
 export interface MuscleVolumeBar {
   muscle: MuscleGroup;
@@ -126,6 +153,7 @@ export interface ProAnalyticsSummary {
   e1rmList: ExerciseE1rmSeries[];
   sessionTrends: SessionTrendPoint[];
   heatmap: HeatmapCell[];
+  readinessAlert: ReadinessAlert;
   overview: {
     totalWorkouts: number;
     totalHardSets: number;
@@ -138,52 +166,150 @@ export interface ProAnalyticsSummary {
   };
 }
 
-function inferMuscleGroup(
+export function inferMuscleGroup(
   exerciseId: string,
   exerciseName: string,
-  dayMap: Map<string, string>
+  dayMap: Map<string, string>,
+  fallbackBodyPart?: string
 ): MuscleGroup {
-  const mapped = dayMap.get(exerciseId.toLowerCase()) || dayMap.get(exerciseName.toLowerCase());
+  const nameText = exerciseName.toLowerCase();
+  const idText = exerciseId.toLowerCase();
+  const combined = `${idText} ${nameText}`;
+
+  // 1. High-specificity sub-muscle signals first
+  if (/\b(tricep|pushdown|skull|overhead extension|close[- ]grip|dip)\b/.test(combined) && !/chest dip/.test(combined)) {
+    if (!/\b(barbell|bench)\b/.test(nameText) || /close|skull|extension|tricep/.test(nameText)) {
+      return "Triceps";
+    }
+  }
+  if (/\b(bicep|hammer curl|preacher|concentration|ez[- ]bar curl|dumbbell curl|barbell curl|cable curl|incline curl)\b/.test(combined)) {
+    return "Biceps";
+  }
+  if (/\b(calf|calves|tibialis|seated raise|standing raise)\b/.test(combined) && !/lateral|front/.test(combined)) {
+    return "Calves";
+  }
+  if (/\b(hamstring|leg curl|romanian|\brdl\b|stiff[- ]leg|good morning|nordic)\b/.test(combined)) {
+    return "Hamstrings";
+  }
+  if (/\b(glute|hip thrust|glute bridge|bridge|clamshell|abduction|donkey kick|pull[- ]through)\b/.test(combined)) {
+    return "Glutes";
+  }
+  if (/\b(squat|quad|leg extension|leg press|lunge|split squat|bulgarian|step[- ]up|wall sit|hack squat|sissy)\b/.test(combined)) {
+    return "Quads";
+  }
+  if (/\b(bench|push[- ]up|pushup|push up|pec|chest|fly|flye|crossover|cable cross)\b/.test(combined) && !/rear delt|reverse|shoulder press/.test(combined)) {
+    return "Chest";
+  }
+  if (/\b(shoulder|overhead press|\bohp\b|arnold|military press|z[- ]press|lateral raise|front raise|rear delt|reverse fly|face pull|pike|upright row|band pull[- ]apart)\b/.test(combined)) {
+    return "Shoulders";
+  }
+  if (/\b(row|pulldown|pull[- ]up|pullup|chin[- ]up|chinup|lat |deadlift|rack pull|pullover|shrug|superman|back extension)\b/.test(combined)) {
+    return "Lats & Back";
+  }
+  if (/\b(crunch|plank|sit[- ]up|situp|ab wheel|rollout|twist|leg raise|mountain climber|flutter|hollow|pallof|v[- ]up|dead bug)\b/.test(combined)) {
+    return "Abs & Core";
+  }
+
+  // 2. Fallback to mapped bodyPart or explicit fallbackBodyPart
+  const mapped =
+    dayMap.get(idText) ||
+    dayMap.get(nameText) ||
+    fallbackBodyPart;
   if (mapped) {
     const m = mapped.toLowerCase();
     if (m.includes("chest") || m.includes("pec")) return "Chest";
-    if (m.includes("back") || m.includes("lat") || m.includes("trap")) return "Back";
+    if (m.includes("back") || m.includes("lat") || m.includes("trap")) return "Lats & Back";
     if (m.includes("shoulder") || m.includes("delt")) return "Shoulders";
-    if (
-      m.includes("leg") ||
-      m.includes("quad") ||
-      m.includes("hamstring") ||
-      m.includes("glute") ||
-      m.includes("calf") ||
-      m.includes("calves")
-    ) {
-      return "Legs";
-    }
-    if (m.includes("arm") || m.includes("bicep") || m.includes("tricep") || m.includes("forearm")) {
-      return "Arms";
-    }
+    if (m.includes("hamstring")) return "Hamstrings";
+    if (m.includes("glute")) return "Glutes";
+    if (m.includes("calf") || m.includes("calves")) return "Calves";
+    if (m.includes("quad") || m.includes("leg")) return "Quads";
+    if (m.includes("tricep")) return "Triceps";
+    if (m.includes("bicep") || m.includes("arm") || m.includes("forearm")) return "Biceps";
     if (m.includes("ab") || m.includes("core") || m.includes("oblique") || m.includes("cardio") || m.includes("conditioning")) {
-      return "Abs";
+      return "Abs & Core";
     }
   }
 
-  const text = `${exerciseId} ${exerciseName}`.toLowerCase();
-  if (/\b(bench|push-up|pushup|push up|fly|pec|chest|dip)\b/.test(text) && !/shoulder press/.test(text)) {
-    return /tricep|pushdown|kickback|skull/.test(text) ? "Arms" : "Chest";
+  return "Abs & Core";
+}
+
+export function evaluateReadinessAlert(params: {
+  weeklyMuscleVolume?: MuscleVolumeBar[];
+  sessionTrends?: SessionTrendPoint[];
+  habits?: GuestHabitEntry[];
+  nowMs?: number;
+}): ReadinessAlert {
+  const { weeklyMuscleVolume = [], sessionTrends = [], habits = [], nowMs = Date.now() } = params;
+  const reasons: string[] = [];
+
+  const recentWindowDates = new Set(
+    Array.from({ length: 4 }, (_, i) =>
+      new Date(nowMs - i * 86400000).toISOString().slice(0, 10)
+    )
+  );
+  const recentHabits = habits.filter((h) => recentWindowDates.has(h.date));
+  const lowSleepDays = recentHabits.filter(
+    (h) => h.sleepHours > 0 && h.sleepHours < 6
+  ).length;
+  const lowWaterDays = recentHabits.filter(
+    (h) => h.waterLiters > 0 && h.waterLiters < 1.5
+  ).length;
+
+  const highVolMuscles = weeklyMuscleVolume.filter((m) => m.zone === "high");
+  const recentHighRpeCount = sessionTrends
+    .slice(-3)
+    .filter((s) => s.avgRpe >= 9).length;
+
+  if (highVolMuscles.length > 0) {
+    reasons.push(
+      `Above MRV: ${highVolMuscles.map((m) => `${m.muscle} (${m.latestWeekSets}/${m.mrv})`).join(", ")}`
+    );
   }
-  if (/\b(squat|lunge|deadlift|rdl|hinge|glute|bridge|hip thrust|calf|calves|wall sit|leg press|hamstring|quad|split squat)\b/.test(text)) {
-    return "Legs";
+  if (lowSleepDays > 0) {
+    reasons.push(`${lowSleepDays} recent night${lowSleepDays > 1 ? "s" : ""} under 6h sleep`);
   }
-  if (/\b(row|pulldown|pull-up|pullup|chin-up|chinup|face pull|pull-apart|superman|back extension|lat|carry)\b/.test(text)) {
-    return "Back";
+  if (lowWaterDays > 0) {
+    reasons.push(`${lowWaterDays} recent day${lowWaterDays > 1 ? "s" : ""} under 1.5L water`);
   }
-  if (/\b(shoulder|overhead|ohp|arnold|lateral raise|front raise|rear delt|pike)\b/.test(text)) {
-    return "Shoulders";
+  if (recentHighRpeCount >= 2) {
+    reasons.push(`${recentHighRpeCount} recent sessions at RPE 9+`);
   }
-  if (/\b(curl|tricep|extension|pushdown|bicep|hammer|preacher)\b/.test(text)) {
-    return "Arms";
+
+  if (
+    (highVolMuscles.length > 0 && (lowSleepDays >= 1 || recentHighRpeCount >= 2)) ||
+    (lowSleepDays >= 2 && recentHighRpeCount >= 2)
+  ) {
+    return {
+      level: "deload",
+      title: "Deload or Recovery Day Recommended",
+      detail:
+        "Weekly volume is pushing past MRV alongside elevated RPE or short sleep. Trim volume ~40% today or swap in Mobility.",
+      reasons,
+    };
   }
-  return "Abs";
+
+  if (
+    highVolMuscles.length > 0 ||
+    lowSleepDays >= 2 ||
+    lowWaterDays >= 2 ||
+    recentHighRpeCount >= 3
+  ) {
+    return {
+      level: "caution",
+      title: "Manage Fatigue & Hydration",
+      detail:
+        "Trim 1 working set on overworked muscles or keep today at RPE 7 while prioritizing sleep and fluids.",
+      reasons,
+    };
+  }
+
+  return {
+    level: "optimal",
+    title: "Readiness Primed",
+    detail: "Recovery habits, weekly hard sets, and RPE fatigue look balanced for progression.",
+    reasons,
+  };
 }
 
 function getIsoWeekKey(dateStr: string): string {
@@ -230,7 +356,7 @@ export function computeProAnalytics(params: {
   const ensureWeek = (wk: number) => {
     let rec = weekMuscleSets.get(wk);
     if (!rec) {
-      rec = { Chest: 0, Back: 0, Shoulders: 0, Legs: 0, Arms: 0, Abs: 0 };
+      rec = emptyMuscleRecord();
       weekMuscleSets.set(wk, rec);
     }
     return rec;
@@ -289,7 +415,9 @@ export function computeProAnalytics(params: {
       }
 
       if (bestE1rm > 0) {
-        const entry = e1rmMap.get(ex.exerciseId) || {
+        const canonicalKey =
+          canonicalizeExerciseSlug(ex.exerciseName) || ex.exerciseId.toLowerCase();
+        const entry = e1rmMap.get(canonicalKey) || {
           name: ex.exerciseName,
           points: [],
         };
@@ -301,7 +429,7 @@ export function computeProAnalytics(params: {
           topWeightKg: bestWeight,
           topReps: bestReps,
         });
-        e1rmMap.set(ex.exerciseId, entry);
+        e1rmMap.set(canonicalKey, entry);
       }
     }
 
@@ -344,14 +472,7 @@ export function computeProAnalytics(params: {
   }
 
   const activeWeeks = Array.from(weekMuscleSets.keys());
-  const latestMap = weekMuscleSets.get(latestWeek) || {
-    Chest: 0,
-    Back: 0,
-    Shoulders: 0,
-    Legs: 0,
-    Arms: 0,
-    Abs: 0,
-  };
+  const latestMap = weekMuscleSets.get(latestWeek) || emptyMuscleRecord();
 
   const weeklyMuscleVolume: MuscleVolumeBar[] = CORE_MUSCLES.map((muscle) => {
     const latest = latestMap[muscle] || 0;
@@ -477,13 +598,22 @@ export function computeProAnalytics(params: {
   const hitsLast7 = last7Dates.reduce((sum, dt) => sum + (habitByDate.get(dt) || 0), 0);
   const habitAdherence7dPct = Math.round((hitsLast7 / (7 * 4)) * 100);
 
+  const recentTrends = sessionTrends.slice(-16);
+  const readinessAlert = evaluateReadinessAlert({
+    weeklyMuscleVolume,
+    sessionTrends: recentTrends,
+    habits,
+    nowMs,
+  });
+
   return {
     latestWeek,
     landmarkLabel: landmark.label,
     weeklyMuscleVolume,
     e1rmList,
-    sessionTrends: sessionTrends.slice(-16),
+    sessionTrends: recentTrends,
     heatmap,
+    readinessAlert,
     overview: {
       totalWorkouts: completedSessions.length,
       totalHardSets,
@@ -496,4 +626,73 @@ export function computeProAnalytics(params: {
       habitAdherence7dPct,
     },
   };
+}
+
+export interface ExerciseHistoryEntry {
+  date: string;
+  week: number;
+  programKey: string;
+  topWeightKg: number;
+  topReps: number;
+  topDurationSec: number;
+  e1rmKg: number;
+}
+
+/** Extract chronological performance history for an exercise merged across tracks by canonical slug. */
+export function getExerciseHistorySeries(
+  sessions: AnalyticsSessionInput[],
+  exerciseName: string,
+  limit = 6
+): ExerciseHistoryEntry[] {
+  const targetSlug = canonicalizeExerciseSlug(exerciseName);
+  if (!targetSlug) return [];
+
+  const entries: ExerciseHistoryEntry[] = [];
+  const sorted = [...sessions]
+    .filter((s) => s.completed !== false)
+    .sort((a, b) => a.sessionDate.localeCompare(b.sessionDate) || a.week - b.week);
+
+  for (const s of sorted) {
+    for (const ex of s.exercises || []) {
+      const slug = canonicalizeExerciseSlug(ex.exerciseName);
+      if (slug !== targetSlug) continue;
+      const doneSets = (ex.sets || []).filter(
+        (st) => st.completed !== false && st.setType !== "warmup"
+      );
+      if (doneSets.length === 0) continue;
+
+      let topWeightKg = 0;
+      let topReps = 0;
+      let topDurationSec = 0;
+      let bestE1rmKg = 0;
+
+      for (const st of doneSets) {
+        const w = Number(st.weightKg) || 0;
+        const r = Number(st.reps) || 0;
+        const dur = Number(st.durationSec) || 0;
+        if (dur > topDurationSec) topDurationSec = dur;
+        if (w > topWeightKg || (w === topWeightKg && r > topReps)) {
+          topWeightKg = w;
+          topReps = r;
+        }
+        if (w > 0 && r > 0) {
+          bestE1rmKg = Math.max(bestE1rmKg, estimateOneRepMax(w, r));
+        }
+      }
+
+      if (topWeightKg > 0 || topReps > 0 || topDurationSec > 0) {
+        entries.push({
+          date: s.sessionDate,
+          week: s.week,
+          programKey: s.programKey || "transform8",
+          topWeightKg,
+          topReps,
+          topDurationSec,
+          e1rmKg: bestE1rmKg,
+        });
+      }
+    }
+  }
+
+  return entries.slice(-limit);
 }
