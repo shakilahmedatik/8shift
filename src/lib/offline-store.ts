@@ -264,3 +264,95 @@ export function saveGuestPrefs(patch: Partial<GuestTrainingPrefs>): GuestTrainin
   }
   return merged;
 }
+
+export interface GuestHabitEntry {
+  date: string; // YYYY-MM-DD
+  proteinHits: boolean;
+  carbsPortioned: boolean;
+  waterLiters: number;
+  sleepHours: number;
+  steps: number;
+  notes?: string;
+}
+
+export interface GuestMeasurementEntry {
+  _id: string;
+  date: string;
+  week: number;
+  weightKg?: number;
+  waistCm?: number;
+  chestCm?: number;
+  armsCm?: number;
+  thighsCm?: number;
+  bodyFatPct?: number;
+  notes?: string;
+}
+
+const GUEST_HABITS_KEY = "8shift:guest-habits:v1";
+const GUEST_MEASUREMENTS_KEY = "8shift:guest-measurements:v1";
+
+export function getGuestHabits(): GuestHabitEntry[] {
+  const storage = safeStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(GUEST_HABITS_KEY);
+    return raw ? (JSON.parse(raw) as GuestHabitEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestHabit(entry: GuestHabitEntry): GuestHabitEntry[] {
+  const storage = safeStorage();
+  const next = getGuestHabits().filter((h) => h.date !== entry.date);
+  next.unshift(entry);
+  const trimmed = next.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 120);
+  if (storage) {
+    try {
+      storage.setItem(GUEST_HABITS_KEY, JSON.stringify(trimmed));
+    } catch {
+      // ignore
+    }
+  }
+  return trimmed;
+}
+
+export function getGuestMeasurements(): GuestMeasurementEntry[] {
+  const storage = safeStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(GUEST_MEASUREMENTS_KEY);
+    return raw ? (JSON.parse(raw) as GuestMeasurementEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveGuestMeasurements(items: GuestMeasurementEntry[]): void {
+  const storage = safeStorage();
+  if (!storage) return;
+  try {
+    storage.setItem(GUEST_MEASUREMENTS_KEY, JSON.stringify(items));
+  } catch {
+    // ignore
+  }
+}
+
+export function saveGuestSessionsBulk(sessions: PendingSessionPayload[]): void {
+  const storage = safeStorage();
+  if (!storage) return;
+  const map = new Map<string, PendingSessionPayload>();
+  for (const existing of getGuestSessions()) {
+    const key = `${existing.programKey || "transform8"}:${existing.cycleNumber}:${existing.week}:${existing.dayId}`;
+    map.set(key, existing);
+  }
+  for (const incoming of sessions) {
+    const key = `${incoming.programKey || "transform8"}:${incoming.cycleNumber}:${incoming.week}:${incoming.dayId}`;
+    map.set(key, incoming);
+  }
+  try {
+    storage.setItem(GUEST_DONE_KEY, JSON.stringify(Array.from(map.values())));
+  } catch {
+    // ignore
+  }
+}

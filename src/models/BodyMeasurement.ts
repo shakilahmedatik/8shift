@@ -19,7 +19,7 @@ const BodyMeasurementSchema = new Schema<IBodyMeasurement>(
   {
     uid: { type: String, required: true, index: true },
     date: { type: String, required: true },
-    week: { type: Number, required: true, min: 1, max: 8 },
+    week: { type: Number, required: true, min: 1, max: 52 },
     weightKg: { type: Number },
     waistCm: { type: Number },
     chestCm: { type: Number },

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Trophy, Medal, Flame, Eye, EyeOff, Info } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Trophy, Medal, Flame, Eye, EyeOff, Info, CalendarCheck } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 interface LeaderboardEntry {
@@ -10,37 +10,64 @@ interface LeaderboardEntry {
   displayName: string;
   photoURL?: string;
   defaultMode: "home" | "gym";
+  experienceLevel: "beginner" | "intermediate" | "advanced";
+  activeProgramKey: string;
+  activeProgramName: string;
   completedWorkouts: number;
   totalCompletedSets: number;
   retestImprovementPct: number;
   currentWeek: number;
+  weeklyWorkouts: number;
+  currentStreakWeeks: number;
+  habitScoreDays: number;
   score: number;
 }
 
+type BoardTab = "challenge" | "consistency";
+type StageCohort = "all" | "beginner" | "intermediate" | "advanced";
+
 export default function LeaderboardPage() {
   const { firebaseUser, profile, updateProfile } = useApp();
+  const [board, setBoard] = useState<BoardTab>("challenge");
+  const [stage, setStage] = useState<StageCohort>("all");
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  async function fetchBoard() {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/leaderboard");
-      if (res.ok) {
-        const d = await res.json();
-        setEntries(d.leaderboard || []);
+  const fetchBoard = useCallback(
+    async (b: BoardTab, s: StageCohort) => {
+      setLoading(true);
+      try {
+        const res = await fetch(
+          `/api/leaderboard?board=${encodeURIComponent(b)}&stage=${encodeURIComponent(s)}`
+        );
+        if (res.ok) {
+          const d = await res.json();
+          setEntries(
+            b === "consistency"
+              ? d.consistencyLeaderboard || d.leaderboard || []
+              : d.challengeLeaderboard || d.leaderboard || []
+          );
+        }
+      } finally {
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;
-    fetch("/api/leaderboard")
+    fetch(
+      `/api/leaderboard?board=${encodeURIComponent(board)}&stage=${encodeURIComponent(stage)}`
+    )
       .then((res) => (res.ok ? res.json() : null))
       .then((d) => {
-        if (active && d) setEntries(d.leaderboard || []);
+        if (!active || !d) return;
+        setEntries(
+          board === "consistency"
+            ? d.consistencyLeaderboard || d.leaderboard || []
+            : d.challengeLeaderboard || d.leaderboard || []
+        );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -48,14 +75,14 @@ export default function LeaderboardPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [board, stage]);
 
   const showOnLeaderboard = profile?.showOnLeaderboard !== false;
 
   async function toggleVisibility() {
     if (!firebaseUser) return;
     await updateProfile({ showOnLeaderboard: !showOnLeaderboard });
-    await fetchBoard();
+    await fetchBoard(board, stage);
   }
 
   return (
@@ -64,15 +91,16 @@ export default function LeaderboardPage() {
         <div>
           <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
             <Trophy className="w-6 h-6 text-amber-400" />
-            8Shift Leaderboard
+            8Shift Cohort Ranks
           </h1>
           <p className="text-xs text-zinc-400 mt-1">
-            Ranked by overall 8-week transformation progress (max 1,000 pts).
+            Compete fairly within your experience stage across TRANSFORM8 Challenge or All-Track Streaks.
           </p>
         </div>
 
         {firebaseUser && (
           <button
+            type="button"
             onClick={toggleVisibility}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-semibold hover:border-zinc-500 transition"
           >
@@ -91,14 +119,69 @@ export default function LeaderboardPage() {
         )}
       </div>
 
+      {/* Board Type & Experience Stage Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl border border-zinc-800 bg-[#131318] p-1 gap-1">
+          <button
+            type="button"
+            onClick={() => setBoard("challenge")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+              board === "challenge"
+                ? "bg-[#FF4D2D] text-white"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            TRANSFORM8 8-Week Challenge
+          </button>
+          <button
+            type="button"
+            onClick={() => setBoard("consistency")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+              board === "consistency"
+                ? "bg-lime-400 text-zinc-950"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <CalendarCheck className="w-3.5 h-3.5" />
+            Weekly Consistency &amp; Streaks
+          </button>
+        </div>
+
+        <div className="inline-flex rounded-xl border border-zinc-800 bg-[#131318] p-1 gap-1">
+          {(["all", "beginner", "intermediate", "advanced"] as const).map((cohort) => (
+            <button
+              key={cohort}
+              type="button"
+              onClick={() => setStage(cohort)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold capitalize transition ${
+                stage === cohort
+                  ? "bg-zinc-800 text-white"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {cohort === "all" ? "All Stages" : cohort}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Scoring Formula Card */}
       <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-3.5 text-xs text-zinc-300 flex items-start gap-2.5">
         <Info className="w-4 h-4 text-[#FF4D2D] shrink-0 mt-0.5" />
-        <div>
-          <span className="font-bold text-white">How Score Works: </span>
-          50% Workouts Completed (up to 500 pts for 32/32) + 25% Sets &amp; Warm-Up/Cool-Down
-          Consistency (up to 250 pts) + 25% Week 1→8 Retest Improvement (up to 250 pts).
-        </div>
+        {board === "challenge" ? (
+          <div>
+            <span className="font-bold text-white">TRANSFORM8 Challenge (max 1,000 pts): </span>
+            50% Workouts Completed (32/32 across Beginner/Classic/Advanced tracks) + 25% Sets &amp; Warm-Up/Cool-Down
+            Consistency + 25% Week 1 → Week 8 Retest Improvement.
+          </div>
+        ) : (
+          <div>
+            <span className="font-bold text-white">Weekly Consistency &amp; Streak Board (max 1,000 pts): </span>
+            40% Consecutive Weekly Streak (up to 8+ weeks) + 30% Active 30-Day Cadence across ANY split +
+            15% Working Sets &amp; Warm-Up Discipline + 15% Daily Habit Compliance.
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -112,7 +195,7 @@ export default function LeaderboardPage() {
         </div>
       ) : entries.length === 0 ? (
         <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center text-xs text-zinc-400">
-          No athletes on the leaderboard yet. Complete your first workout to claim #1!
+          No athletes in this stage cohort yet. Complete a workout to claim #1!
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -159,8 +242,16 @@ export default function LeaderboardPage() {
                   )}
 
                   <div className="min-w-0">
-                    <div className="font-bold text-sm truncate flex items-center gap-1.5">
+                    <div className="font-bold text-sm truncate flex flex-wrap items-center gap-1.5">
                       <span>{entry.displayName}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] font-bold capitalize">
+                        {entry.experienceLevel}
+                      </span>
+                      {entry.currentStreakWeeks > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-lime-400/15 text-lime-300 text-[10px] font-bold">
+                          {entry.currentStreakWeeks}w streak
+                        </span>
+                      )}
                       {isMe && (
                         <span className="px-1.5 py-0.5 rounded bg-[#FF4D2D] text-[10px] font-black text-white">
                           YOU
@@ -168,16 +259,20 @@ export default function LeaderboardPage() {
                       )}
                     </div>
                     <div className="text-[11px] text-zinc-400 flex flex-wrap gap-x-2">
+                      <span>{entry.activeProgramName}</span>
+                      <span>· W{entry.currentWeek}</span>
+                      <span>· {entry.defaultMode.toUpperCase()}</span>
                       <span>
-                        W{entry.currentWeek} · {entry.defaultMode.toUpperCase()}
-                      </span>
-                      <span>
-                        {entry.completedWorkouts}/32 workouts ·{" "}
-                        {entry.totalCompletedSets} sets
+                        · {entry.completedWorkouts} workouts · {entry.totalCompletedSets} sets
                       </span>
                       {entry.retestImprovementPct > 0 && (
                         <span className="text-lime-400 font-semibold">
                           +{entry.retestImprovementPct}% retest
+                        </span>
+                      )}
+                      {entry.habitScoreDays > 0 && (
+                        <span className="text-sky-400 font-semibold">
+                          {entry.habitScoreDays}d habits
                         </span>
                       )}
                     </div>

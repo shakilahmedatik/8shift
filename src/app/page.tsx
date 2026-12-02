@@ -11,17 +11,15 @@ import {
   Home as HomeIcon,
   Building2,
   ChevronRight,
-  Droplets,
-  Moon,
-  Utensils,
-  Wheat,
   Layers,
   Sliders,
+  BookOpen,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { getPhaseForWeek } from "@/lib/program-data";
 import { LandingPage } from "@/components/LandingPage";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
+import { DailyHabitsCard } from "@/components/DailyHabitsCard";
 
 interface SessionSummary {
   programKey?: string;
@@ -184,6 +182,13 @@ export default function DashboardPage() {
               >
                 <Sliders className="w-3.5 h-3.5" />
                 Equipment &amp; Joint Setup
+              </Link>
+              <Link
+                href="/blueprint"
+                className="text-zinc-400 hover:text-white inline-flex items-center gap-1"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                Blueprint Hub
               </Link>
             </div>
           </div>
@@ -378,50 +383,8 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* Nutrition & Recovery Rules */}
-      <section className="rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-3">
-        <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-          Nutrition &amp; Recovery Rules
-        </h3>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-          <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
-            <Utensils className="w-4 h-4 text-[#FF4D2D] shrink-0 mt-0.5" />
-            <div>
-              <div className="font-bold text-zinc-100">Protein First</div>
-              <p className="text-zinc-400 mt-0.5">
-                Aim for a palm-sized protein source (eggs, fish, chicken, lentils, paneer) at every meal.
-              </p>
-            </div>
-          </div>
-          <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
-            <Wheat className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-bold text-zinc-100">Portion Carbs, Don&apos;t Starve</div>
-              <p className="text-zinc-400 mt-0.5">
-                Rice and carbs aren&apos;t the enemy — portion them around training so your lifts stay strong.
-              </p>
-            </div>
-          </div>
-          <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
-            <Droplets className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-bold text-zinc-100">Water Before Hunger</div>
-              <p className="text-zinc-400 mt-0.5">
-                Afternoon hunger is often dehydration. Drink water first, snack second.
-              </p>
-            </div>
-          </div>
-          <div className="rounded-xl bg-zinc-900/70 border border-zinc-800/80 p-3 flex gap-2.5">
-            <Moon className="w-4 h-4 text-lime-400 shrink-0 mt-0.5" />
-            <div>
-              <div className="font-bold text-zinc-100">Protect 7+ Hours Sleep</div>
-              <p className="text-zinc-400 mt-0.5">
-                Muscle repair happens during sleep. Never stack missed workouts back-to-back.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* Interactive Daily Habit Check-In (Nutrition, Hydration, Sleep, Steps) */}
+      <DailyHabitsCard />
 
       {/* Onboarding Modal */}
       {showOnboarding && (

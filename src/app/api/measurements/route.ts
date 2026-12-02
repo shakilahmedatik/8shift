@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     const measurement = await BodyMeasurement.create({
       uid,
       date: body.date || new Date().toISOString().slice(0, 10),
-      week: Math.max(1, Math.min(8, Number(body.week) || 1)),
+      week: Math.max(1, Math.min(52, Number(body.week) || 1)),
       weightKg: body.weightKg !== undefined && body.weightKg !== "" ? Number(body.weightKg) : undefined,
       waistCm: body.waistCm !== undefined && body.waistCm !== "" ? Number(body.waistCm) : undefined,
       chestCm: body.chestCm !== undefined && body.chestCm !== "" ? Number(body.chestCm) : undefined,

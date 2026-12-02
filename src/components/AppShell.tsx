@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Layers,
   Sliders,
+  BookOpen,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
@@ -44,12 +45,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navItems = [
     { href: "/", label: "Today", icon: Dumbbell },
     { href: "/programs", label: "Tracks", icon: Layers },
-    ...(firebaseUser
-      ? [
-          { href: "/calendar", label: "Plan", icon: Calendar },
-          { href: "/progress", label: "Progress", icon: TrendingUp },
-        ]
-      : []),
+    ...(firebaseUser ? [{ href: "/calendar", label: "Plan", icon: Calendar }] : []),
+    { href: "/progress", label: "Progress", icon: TrendingUp },
     { href: "/library", label: "Library", icon: Library },
     { href: "/leaderboard", label: "Ranks", icon: Trophy },
     ...(isAdmin ? [{ href: "/admin", label: "Admin", icon: ShieldCheck }] : []),
@@ -113,6 +110,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span>Sync {pendingSyncCount}</span>
               </button>
             )}
+
+            <Link
+              href="/blueprint"
+              className="p-1.5 rounded-full border border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500 transition"
+              title="8Shift & TRANSFORM8 Blueprint Hub"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+            </Link>
 
             <Link
               href="/setup"

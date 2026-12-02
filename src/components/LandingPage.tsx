@@ -15,6 +15,7 @@ import {
   Home as HomeIcon,
   Play,
   Layers,
+  BookOpen,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PHASES } from "@/lib/program-data";
@@ -111,6 +112,14 @@ export function LandingPage() {
             >
               <Library className="w-4 h-4" />
               Browse Exercises
+            </Link>
+
+            <Link
+              href="/blueprint"
+              className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl border border-zinc-800 bg-zinc-950/70 hover:border-zinc-600 text-sm font-bold text-zinc-300 transition"
+            >
+              <BookOpen className="w-4 h-4 text-[#FF4D2D]" />
+              Blueprint Guide
             </Link>
           </div>
         </div>
