@@ -206,8 +206,7 @@ export default function LibraryPage() {
           >
             <option value="all">All Formats</option>
             <option value="gif">GIF Only</option>
-            <option value="mp4">MP4 Only</option>
-            <option value="image">Images</option>
+            <option value="mp4">Video (MP4)</option>
           </select>
         </div>
 
