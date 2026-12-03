@@ -6,7 +6,7 @@
   </p>
 
   <p>
-    <a href="https://8shift.vercel.app"><img src="https://img.shields.io/badge/Live%20App-8shift.vercel.app-FF4D2D?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
+    <a href="https://8shift.shatik.me"><img src="https://img.shields.io/badge/Live%20App-8shift.shatik.me-FF4D2D?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
     <img src="https://img.shields.io/badge/Next.js-16.4-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
     <img src="https://img.shields.io/badge/React-19.3-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React 19" />
     <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
@@ -31,7 +31,7 @@
 
 Unregistered visitors can jump straight into **Guest Tryout Mode** (`Day A`), explore the **1,580-asset Exercise Media Library**, check **Stage Cohort Rankings**, and later sign in with Google to claim local workouts to MongoDB Atlas seamlessly.
 
-Live Deployment: **[https://8shift.vercel.app](https://8shift.vercel.app)**
+Live Deployment: **[https://8shift.shatik.me](https://8shift.shatik.me)** (Vercel: [https://8shift.vercel.app](https://8shift.vercel.app))
 
 ---
 
@@ -78,6 +78,10 @@ All **9 curated multi-stage splits**, the **Quick Session** on-demand builder, a
   - **Interactive Front & Back SVG Muscle Map:** Filter by `Chest`, `Shoulders`, `Biceps`, `Triceps`, `Lats & Back`, `Abs & Core`, `Quads`, `Glutes`, `Hamstrings`, or `Calves`, combined with pattern, gear, difficulty, and format filters (**All Formats**, **GIF Only**, **Video (MP4)**).
 - **Pro Analytics & Cohort Rankings (`/progress`, `/leaderboard`, `/calendar`):**
   - Interactive **10-muscle SVG Volume Map**, **Epley Estimated 1RM curves**, **12-week consistency heatmap**, MRV/deload readiness alerts, Week 1 → Week 8 benchmark retests, body measurements, shareable PNG summary cards, and stage-segmented leaderboards (open to guests).
+  - **Self-Service Workout Deletion & Tiered Reset (`/progress`, `/calendar`, `/setup`):** Delete individual workout sessions from Progress or Calendar (including offline drafts/queues), perform a tiered workout history reset (optionally preserving or wiping measurements, daily habits, and benchmarks), or permanently delete your account and cloud/auth data.
+- **Admin Portal & Free-Tier Protection (`/admin`):**
+  - **User Activity & Moderation:** Live activity & security feed, per-user activity audit drawer (recent workouts, habit/measurement/custom-split counts, last active timestamp, security flags), ban/unban with Firebase Auth disable + token revocation, optional email blocklist (`BlockedEmail`), progress reset, and permanent user deletion.
+  - **Free-Tier Anti-Abuse Safeguards:** Hybrid L1 in-memory burst shield + MongoDB TTL-indexed `RateLimitBucket`, 30-day TTL `ActivityEvent` audit logs, `100KB` payload caps and realistic field bounds, ReDoS-safe regex escaping, temporary abuse cooldowns, and short CDN/server response caching across public endpoints.
 - **Offline-First Mobile PWA:**
   - Service Worker shell + media caching ([`public/sw.js`](public/sw.js)), background session sync queue, Screen Wake Lock toggle, and **mobile PWA install guide** (one-tap prompt on Android/Chrome + visual Share instructions on iOS Safari).
 
@@ -102,7 +106,8 @@ All **9 curated multi-stage splits**, the **Quick Session** on-demand builder, a
 ```text
 ├── docs/screenshots/          # Verified desktop & mobile UI screenshots for docs
 ├── public/
-│   ├── icons/                 # App icons (192x192, 512x512)
+│   ├── icons/                 # App icons (32x32, 192x192, 512x512)
+│   ├── og-image.png           # OpenGraph & Twitter social preview card
 │   └── sw.js                  # Service worker shell & offline exercise media cache
 ├── scripts/
 │   ├── enrich-assets.ts       # Asset normalization, canonicalization & vision tagging pipeline
@@ -113,20 +118,23 @@ All **9 curated multi-stage splits**, the **Quick Session** on-demand builder, a
 │   └── extract-frames.swift   # macOS keyframe helper for offline visual inspection
 ├── src/
 │   ├── app/
-│   │   ├── api/               # REST API routes (assets, smart-swap, progressions, programs, sessions, leaderboard, profile, habits, benchmarks, measurements, admin)
-│   │   ├── calendar/          # Weekly schedule rotation & missed-workout rescheduler
+│   │   ├── api/               # REST API routes (assets, smart-swap, progressions, programs, sessions, leaderboard, profile, profile/reset, habits, benchmarks, measurements, admin)
+│   │   ├── calendar/          # Weekly schedule rotation, workout deletion & missed-workout rescheduler
 │   │   ├── leaderboard/       # Open Stage & Consistency cohort rankings
 │   │   ├── library/           # Open Exercise Media Library + Muscle Map filter
 │   │   ├── programs/          # Unified Training Hub (Tracks, Quick Session, Training Guide) & Split Builder
-│   │   ├── progress/          # Pro Analytics, SVG Body Map, PRs, Benchmarks & Share Cards
-│   │   ├── setup/             # Stage, goal, equipment & joint-protection onboarding wizard
+│   │   ├── progress/          # Pro Analytics, SVG Body Map, Workout History, PRs, Benchmarks & Share Cards
+│   │   ├── setup/             # Onboarding wizard, tiered workout history reset & account deletion
 │   │   ├── workout/[dayId]/   # Gym-Floor Workout Player & Guest Tryout Engine
-│   │   ├── admin/             # Admin portal for asset moderation, user controls & program editing
-│   │   └── layout.tsx         # Root layout, SEO/OpenGraph metadata & AppProvider shell
+│   │   ├── admin/             # Admin portal (activity inspector, security feed, ban/delete, assets & program mapper)
+│   │   ├── favicon.ico        # 8Shift brand favicon (plus icon.png & apple-icon.png)
+│   │   ├── robots.ts          # Search engine crawl rules
+│   │   ├── sitemap.ts         # XML sitemap for public routes
+│   │   └── layout.tsx         # Root layout, SEO/OpenGraph/JSON-LD metadata & AppProvider shell
 │   ├── components/            # Reusable UI: AppShell, LandingPage, MuscleBodyMap, ExerciseModal, ProAnalyticsPanel, PwaManager, etc.
-│   ├── context/               # Global AppContext (Firebase auth, offline queue, guest session claim, weight unit)
-│   ├── lib/                   # Core logic: analytics, progression, smart-swap, taxonomy, schedule, units, offline-store
-│   └── models/                # Mongoose schemas (ExerciseAsset, ProgramTemplate, UserProfile, WorkoutSessionLog, DailyHabitLog, etc.)
+│   ├── context/               # Global AppContext (Firebase auth, suspension state, offline queue, guest session claim, weight unit)
+│   ├── lib/                   # Core logic: analytics, progression, smart-swap, taxonomy, schedule, units, offline-store, security, validation
+│   └── models/                # Mongoose schemas (ExerciseAsset, ProgramTemplate, UserProfile, WorkoutSessionLog, DailyHabitLog, ActivityEvent, RateLimitBucket, BlockedEmail, etc.)
 ├── tests/
 │   └── core.test.ts           # Unit tests for taxonomy, catalog, smart swap, analytics, plates & progressions
 ├── .env.example               # Required environment variables template
