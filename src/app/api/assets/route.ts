@@ -6,6 +6,9 @@ import {
   inferClipType,
   inferProgressionLevel,
 } from "@/lib/asset-taxonomy";
+import { enforceRateLimit } from "@/lib/security";
+import { escapeRegex, sanitizeSearchQuery } from "@/lib/validation";
+import { handleApiError } from "@/lib/api-utils";
 
 export interface AssetVariantDTO {
   _id: string;
@@ -85,6 +88,13 @@ function groupAssetsCanonically(docs: IExerciseAsset[]) {
 
 export async function GET(req: NextRequest) {
   try {
+    await enforceRateLimit(req, {
+      scope: "assets:get",
+      limit: 120,
+      windowMs: 60_000,
+      l1Only: true,
+    });
+
     if (!process.env.MONGODB_URI) {
       return NextResponse.json({
         assets: [],
@@ -95,9 +105,9 @@ export async function GET(req: NextRequest) {
     }
     await connectDB();
     const { searchParams } = req.nextUrl;
-    const q = (searchParams.get("q") || "").trim();
-    const bodyPart = (searchParams.get("bodyPart") || "").trim();
-    const muscle = (searchParams.get("muscle") || "").trim();
+    const q = sanitizeSearchQuery(searchParams.get("q"));
+    const bodyPart = (searchParams.get("bodyPart") || "").trim().slice(0, 40);
+    const muscle = sanitizeSearchQuery(searchParams.get("muscle"), 40);
     const format = (searchParams.get("format") || "").trim();
     const equipment = (searchParams.get("equipment") || "").trim();
     const difficulty = (searchParams.get("difficulty") || "").trim();
@@ -170,7 +180,7 @@ export async function GET(req: NextRequest) {
       } else if (lowerMuscle === "chest") {
         filter.primaryMuscle = { $regex: "chest|pec", $options: "i" };
       } else {
-        filter.primaryMuscle = { $regex: muscle, $options: "i" };
+        filter.primaryMuscle = { $regex: escapeRegex(muscle), $options: "i" };
       }
     }
     if (format === "gif" || format === "mp4" || format === "jpg" || format === "png") {
@@ -194,12 +204,13 @@ export async function GET(req: NextRequest) {
       filter.jointStress = { $nin: excludeJointStress };
     }
     if (q) {
+      const safeQ = escapeRegex(q);
       filter.$or = [
-        { name: { $regex: q, $options: "i" } },
-        { aliases: { $regex: q, $options: "i" } },
-        { primaryMuscle: { $regex: q, $options: "i" } },
-        { equipment: { $regex: q, $options: "i" } },
-        { tags: { $regex: q, $options: "i" } },
+        { name: { $regex: safeQ, $options: "i" } },
+        { aliases: { $regex: safeQ, $options: "i" } },
+        { primaryMuscle: { $regex: safeQ, $options: "i" } },
+        { equipment: { $regex: safeQ, $options: "i" } },
+        { tags: { $regex: safeQ, $options: "i" } },
       ];
     }
 
@@ -246,15 +257,21 @@ export async function GET(req: NextRequest) {
     const start = (page - 1) * limit;
     const paged = outputList.slice(start, start + limit);
 
-    return NextResponse.json({
-      assets: paged,
-      total,
-      ungroupedTotal: filteredDocs.length,
-      page,
-      totalPages,
-    });
+    return NextResponse.json(
+      {
+        assets: paged,
+        total,
+        ungroupedTotal: filteredDocs.length,
+        page,
+        totalPages,
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        },
+      }
+    );
   } catch (err) {
-    console.error("GET /api/assets error:", err);
-    return NextResponse.json({ error: "Failed to load assets" }, { status: 500 });
+    return handleApiError(err);
   }
 }

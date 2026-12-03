@@ -269,6 +269,89 @@ export function clearGuestSessions(): void {
   }
 }
 
+export function removeSessionFromOfflineStore(params: {
+  programKey?: string;
+  cycleNumber?: number;
+  week: number;
+  dayId: string;
+}): void {
+  const storage = safeStorage();
+  if (!storage) return;
+  const targetProg = params.programKey || "transform8";
+  const targetCycle = params.cycleNumber || 1;
+
+  try {
+    const remainingQueue = getSyncQueue().filter(
+      (item) =>
+        !(
+          (item.programKey || "transform8") === targetProg &&
+          (item.cycleNumber || 1) === targetCycle &&
+          item.week === params.week &&
+          item.dayId === params.dayId
+        )
+    );
+    storage.setItem(QUEUE_KEY, JSON.stringify(remainingQueue));
+
+    const remainingGuest = getGuestSessions().filter(
+      (item) =>
+        !(
+          (item.programKey || "transform8") === targetProg &&
+          (item.cycleNumber || 1) === targetCycle &&
+          item.week === params.week &&
+          item.dayId === params.dayId
+        )
+    );
+    storage.setItem(GUEST_DONE_KEY, JSON.stringify(remainingGuest));
+
+    const suffix = `:${targetProg}:c${targetCycle}:w${params.week}:d${params.dayId}`;
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const k = storage.key(i);
+      if (k && k.startsWith(DRAFT_PREFIX) && k.endsWith(suffix)) {
+        storage.removeItem(k);
+      }
+    }
+    notifyOfflineStore();
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAllWorkoutHistoryLocal(opts?: {
+  includeMeasurements?: boolean;
+  includeHabits?: boolean;
+  includeAll?: boolean;
+}): void {
+  const storage = safeStorage();
+  if (!storage) return;
+  try {
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const k = storage.key(i);
+      if (k && k.startsWith(DRAFT_PREFIX)) {
+        storage.removeItem(k);
+      }
+    }
+    storage.removeItem(QUEUE_KEY);
+    storage.removeItem(GUEST_DONE_KEY);
+    storage.removeItem(ON_DEMAND_PROGRAM_KEY);
+
+    if (opts?.includeHabits || opts?.includeAll) {
+      storage.removeItem(GUEST_HABITS_KEY);
+    }
+    if (opts?.includeMeasurements || opts?.includeAll) {
+      storage.removeItem(GUEST_MEASUREMENTS_KEY);
+    }
+    if (opts?.includeAll) {
+      storage.removeItem(GUEST_PREFS_KEY);
+      storage.removeItem(GUEST_UNIT_KEY);
+      lastGuestPrefsRaw = undefined;
+      lastGuestPrefsParsed = DEFAULT_GUEST_PREFS;
+    }
+    notifyOfflineStore();
+  } catch {
+    // ignore
+  }
+}
+
 export function loadLocalWeightUnit(): "kg" | "lbs" {
   const storage = safeStorage();
   if (!storage) return "kg";

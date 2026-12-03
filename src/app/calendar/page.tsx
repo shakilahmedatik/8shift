@@ -9,13 +9,16 @@ import {
   AlertCircle,
   FastForward,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import { useApp, ScheduleOverride } from "@/context/AppContext";
 import { DEFAULT_WEEKLY_PATTERN, getPhaseForWeek } from "@/lib/program-data";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import { shiftMissedDaysForward } from "@/lib/schedule";
+import { removeSessionFromOfflineStore } from "@/lib/offline-store";
 
 interface SessionSummary {
+  _id?: string;
   programKey?: string;
   cycleNumber?: number;
   week: number;
@@ -229,6 +232,46 @@ export default function CalendarPage() {
     setShiftFeedback(`Reset Week ${targetWeek} to default schedule.`);
   }
 
+  async function handleDeleteSession(week: number, dayId: string) {
+    if (!firebaseUser) return;
+    if (
+      !window.confirm(
+        `Delete logged workout for Week ${week} · Day ${dayId}?`
+      )
+    ) {
+      return;
+    }
+    const params = new URLSearchParams({
+      programKey: activeProgramKey,
+      cycleNumber: String(currentCycle),
+      week: String(week),
+      dayId,
+    });
+    const res = await authFetch(`/api/sessions?${params.toString()}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      removeSessionFromOfflineStore({
+        programKey: activeProgramKey,
+        cycleNumber: currentCycle,
+        week,
+        dayId,
+      });
+      setSessions((prev) =>
+        prev.filter(
+          (s) =>
+            !(
+              (s.programKey || "transform8") === activeProgramKey &&
+              (s.cycleNumber || 1) === currentCycle &&
+              s.week === week &&
+              s.dayId === dayId
+            )
+        )
+      );
+      setShiftFeedback(`Deleted Week ${week} · Day ${dayId} workout log.`);
+    }
+  }
+
   return (
     <ProtectedRoute>
       <div className="space-y-5">
@@ -376,7 +419,19 @@ export default function CalendarPage() {
 
                         <div className="flex items-center gap-1.5 shrink-0">
                           {isDone && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-lime-400" />
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5 text-lime-400" />
+                              {firebaseUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSession(week, slot)}
+                                  className="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-zinc-800"
+                                  title="Delete logged workout"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </>
                           )}
                           {firebaseUser && (
                             <button

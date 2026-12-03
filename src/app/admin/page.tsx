@@ -16,6 +16,10 @@ import {
   Eye,
   EyeOff,
   Crown,
+  Activity,
+  AlertTriangle,
+  ShieldAlert,
+  Clock,
 } from "lucide-react";
 import { useApp, ProgramDayDTO } from "@/context/AppContext";
 import { MediaPreview } from "@/components/MediaPreview";
@@ -34,8 +38,22 @@ interface AdminStats {
   totalUsers: number;
   activeUsers7d: number;
   bannedUsers: number;
+  flaggedUsers?: number;
   totalCompletedWorkouts: number;
   totalAssets: number;
+  securityEvents24h?: number;
+}
+
+interface ActivityEventDTO {
+  _id: string;
+  uid?: string;
+  email?: string;
+  ip?: string;
+  category: string;
+  action: string;
+  severity: "info" | "warn" | "high";
+  summary: string;
+  createdAt: string;
 }
 
 interface AdminUserRow {
@@ -45,10 +63,59 @@ interface AdminUserRow {
   photoURL?: string;
   role: "user" | "admin";
   isBanned?: boolean;
+  banReason?: string;
+  bannedAt?: string;
   showOnLeaderboard?: boolean;
   defaultMode: "home" | "gym";
   completedWorkouts: number;
+  habitCount?: number;
+  measurementCount?: number;
+  customProgramCount?: number;
+  suspiciousFlagCount?: number;
+  cooldownUntil?: string;
+  lastActiveAt?: string;
   createdAt?: string;
+}
+
+interface UserActivityDetail {
+  user: AdminUserRow;
+  counts: {
+    completedWorkouts: number;
+    totalWorkouts: number;
+    habits: number;
+    measurements: number;
+    benchmarks: number;
+    customPrograms: number;
+  };
+  recentSessions: {
+    _id: string;
+    programKey: string;
+    cycleNumber: number;
+    week: number;
+    dayId: string;
+    mode: string;
+    sessionDate: string;
+    durationMinutes?: number;
+    sessionRpe?: number;
+    completed: boolean;
+  }[];
+  recentEvents: ActivityEventDTO[];
+  isEmailBlocked: boolean;
+}
+
+function formatRelativeTime(iso: string | undefined, nowMs: number): string {
+  if (!iso) return "—";
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return "—";
+  if (!nowMs) return iso.slice(0, 10);
+  const diffMin = Math.floor((nowMs - ms) / 60_000);
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  return iso.slice(0, 10);
 }
 
 function AdminInner() {
@@ -59,13 +126,31 @@ function AdminInner() {
     "overview"
   );
 
-  // Overview stats
+  // Overview stats & feed
+  const [nowMs, setNowMs] = useState(0);
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [recentEvents, setRecentEvents] = useState<ActivityEventDTO[]>([]);
+  const [eventsOnlyAlerts, setEventsOnlyAlerts] = useState(false);
+
+  useEffect(() => {
+    const id = setTimeout(() => setNowMs(Date.now()), 0);
+    return () => clearTimeout(id);
+  }, []);
 
   // Users state
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [userSearch, setUserSearch] = useState("");
+  const [userFilter, setUserFilter] = useState<"all" | "active7d" | "flagged" | "banned">(
+    "all"
+  );
   const [usersLoading, setUsersLoading] = useState(false);
+  const [activityDetail, setActivityDetail] = useState<UserActivityDetail | null>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [banModalTarget, setBanModalTarget] = useState<AdminUserRow | null>(null);
+  const [banReasonInput, setBanReasonInput] = useState("");
+  const [banBlockEmail, setBanBlockEmail] = useState(false);
+  const [deleteModalTarget, setDeleteModalTarget] = useState<AdminUserRow | null>(null);
+  const [deleteBlockEmail, setDeleteBlockEmail] = useState(false);
 
   // Assets state
   const [assets, setAssets] = useState<AssetItem[]>([]);
@@ -98,14 +183,16 @@ function AdminInner() {
     if (res.ok) {
       const d = await res.json();
       setStats(d.stats || null);
+      setRecentEvents(d.recentEvents || []);
     }
   }
 
-  async function loadUsers(q = userSearch) {
+  async function loadUsers(q = userSearch, filter = userFilter) {
     setUsersLoading(true);
     try {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
+      if (filter !== "all") params.set("filter", filter);
       const res = await authFetch(`/api/admin/users?${params.toString()}`);
       if (res.ok) {
         const d = await res.json();
@@ -113,6 +200,20 @@ function AdminInner() {
       }
     } finally {
       setUsersLoading(false);
+    }
+  }
+
+  async function openUserActivity(uid: string) {
+    setActivityLoading(true);
+    setActivityDetail(null);
+    try {
+      const res = await authFetch(`/api/admin/users/${uid}`);
+      if (res.ok) {
+        const d = await res.json();
+        setActivityDetail(d);
+      }
+    } finally {
+      setActivityLoading(false);
     }
   }
 
@@ -132,7 +233,10 @@ function AdminInner() {
     authFetch("/api/admin/overview")
       .then((res) => (res.ok ? res.json() : null))
       .then((d) => {
-        if (active && d) setStats(d.stats || null);
+        if (active && d) {
+          setStats(d.stats || null);
+          setRecentEvents(d.recentEvents || []);
+        }
       })
       .catch(() => {});
     return () => {
@@ -145,6 +249,7 @@ function AdminInner() {
     let active = true;
     const params = new URLSearchParams();
     if (userSearch.trim()) params.set("q", userSearch.trim());
+    if (userFilter !== "all") params.set("filter", userFilter);
     authFetch(`/api/admin/users?${params.toString()}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((d) => {
@@ -156,7 +261,7 @@ function AdminInner() {
     return () => {
       active = false;
     };
-  }, [isAdmin, tab, userSearch, authFetch]);
+  }, [isAdmin, tab, userSearch, userFilter, authFetch]);
 
   useEffect(() => {
     if (!isAdmin || tab !== "assets") return;
@@ -188,7 +293,14 @@ function AdminInner() {
 
   async function updateUser(
     uid: string,
-    patch: { role?: "user" | "admin"; isBanned?: boolean; showOnLeaderboard?: boolean }
+    patch: {
+      role?: "user" | "admin";
+      isBanned?: boolean;
+      banReason?: string;
+      blockEmail?: boolean;
+      showOnLeaderboard?: boolean;
+      clearFlags?: boolean;
+    }
   ) {
     const res = await authFetch(`/api/admin/users/${uid}`, {
       method: "PATCH",
@@ -197,13 +309,16 @@ function AdminInner() {
     if (res.ok) {
       await loadUsers();
       await loadOverview();
+      if (activityDetail?.user.uid === uid) {
+        await openUserActivity(uid);
+      }
     }
   }
 
   async function resetUserProgress(uid: string, email: string) {
     if (
       !window.confirm(
-        `Reset all workout logs, measurements, and benchmarks for ${email}?`
+        `Reset all workout logs, habits, measurements, and benchmarks for ${email}?`
       )
     ) {
       return;
@@ -212,6 +327,27 @@ function AdminInner() {
       method: "DELETE",
     });
     if (res.ok) {
+      await loadUsers();
+      await loadOverview();
+      if (activityDetail?.user.uid === uid) {
+        await openUserActivity(uid);
+      }
+    }
+  }
+
+  async function deleteUserAccount(uid: string, blockEmail: boolean) {
+    const res = await authFetch(
+      `/api/admin/users/${uid}?action=delete${blockEmail ? "&blockEmail=true" : ""}`,
+      {
+        method: "DELETE",
+      }
+    );
+    if (res.ok) {
+      setDeleteModalTarget(null);
+      setDeleteBlockEmail(false);
+      if (activityDetail?.user.uid === uid) {
+        setActivityDetail(null);
+      }
       await loadUsers();
       await loadOverview();
     }
@@ -292,53 +428,203 @@ function AdminInner() {
 
       {/* Overview Tab */}
       {tab === "overview" && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {[
-            { label: "Total Users", value: stats?.totalUsers ?? "—" },
-            { label: "Active (7d)", value: stats?.activeUsers7d ?? "—" },
-            { label: "Workouts Logged", value: stats?.totalCompletedWorkouts ?? "—" },
-            { label: "Media Assets", value: stats?.totalAssets ?? "—" },
-            { label: "Suspended", value: stats?.bannedUsers ?? "—" },
-          ].map((c) => (
-            <div
-              key={c.label}
-              className="rounded-2xl border border-zinc-800 bg-[#131318] p-4"
-            >
-              <div className="text-[11px] text-zinc-400 font-semibold">
-                {c.label}
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {[
+              { label: "Total Users", value: stats?.totalUsers ?? "—" },
+              { label: "Active (7d)", value: stats?.activeUsers7d ?? "—" },
+              { label: "Workouts Logged", value: stats?.totalCompletedWorkouts ?? "—" },
+              { label: "Media Assets", value: stats?.totalAssets ?? "—" },
+              { label: "Flagged Users", value: stats?.flaggedUsers ?? "—" },
+              { label: "Suspended", value: stats?.bannedUsers ?? "—" },
+            ].map((c) => (
+              <div
+                key={c.label}
+                className="rounded-2xl border border-zinc-800 bg-[#131318] p-4"
+              >
+                <div className="text-[11px] text-zinc-400 font-semibold">
+                  {c.label}
+                </div>
+                <div className="mt-1 text-2xl font-black text-white">{c.value}</div>
               </div>
-              <div className="mt-1 text-2xl font-black text-white">{c.value}</div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-[#FF4D2D]" />
+                <h2 className="text-sm font-black">
+                  Recent Activity &amp; Security Feed
+                </h2>
+                {typeof stats?.securityEvents24h === "number" &&
+                  stats.securityEvents24h > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                      {stats.securityEvents24h} alerts (24h)
+                    </span>
+                  )}
+              </div>
+
+              <div className="flex items-center gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setEventsOnlyAlerts(false)}
+                  className={`px-2.5 py-1 rounded-lg font-bold ${
+                    !eventsOnlyAlerts
+                      ? "bg-[#FF4D2D] text-white"
+                      : "bg-zinc-900 text-zinc-400"
+                  }`}
+                >
+                  All Events
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEventsOnlyAlerts(true)}
+                  className={`px-2.5 py-1 rounded-lg font-bold ${
+                    eventsOnlyAlerts
+                      ? "bg-amber-500 text-zinc-950"
+                      : "bg-zinc-900 text-zinc-400"
+                  }`}
+                >
+                  Security / Alerts
+                </button>
+              </div>
             </div>
-          ))}
+
+            {recentEvents.filter(
+              (ev) => !eventsOnlyAlerts || ev.severity !== "info"
+            ).length === 0 ? (
+              <p className="text-xs text-zinc-500 py-4 text-center">
+                No recent events recorded yet.
+              </p>
+            ) : (
+              <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
+                {recentEvents
+                  .filter((ev) => !eventsOnlyAlerts || ev.severity !== "info")
+                  .map((ev) => (
+                    <div
+                      key={ev._id}
+                      className={`rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        ev.severity === "high"
+                          ? "border-rose-500/40 bg-rose-500/10"
+                          : ev.severity === "warn"
+                          ? "border-amber-500/40 bg-amber-500/10"
+                          : "border-zinc-800 bg-zinc-900/60"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
+                              ev.severity === "high"
+                                ? "bg-rose-500/20 text-rose-300"
+                                : ev.severity === "warn"
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-zinc-800 text-zinc-300"
+                            }`}
+                          >
+                            {ev.action}
+                          </span>
+                          {ev.email && (
+                            <span className="text-[11px] font-bold text-zinc-200 truncate">
+                              {ev.email}
+                            </span>
+                          )}
+                          {ev.ip && ev.ip !== "unknown" && (
+                            <span className="text-[10px] text-zinc-500 font-mono">
+                              {ev.ip}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-300 mt-0.5">
+                          {ev.summary}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10px] text-zinc-500">
+                          {formatRelativeTime(ev.createdAt, nowMs)}
+                        </span>
+                        {ev.uid && (
+                          <button
+                            type="button"
+                            onClick={() => openUserActivity(ev.uid!)}
+                            className="px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[10px] font-bold text-zinc-200"
+                          >
+                            Inspect
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* Users Tab */}
       {tab === "users" && (
         <div className="space-y-4">
-          <div className="relative">
-            <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-              placeholder="Search users by name or email..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#131318] border border-zinc-800 text-xs"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search users by name, email, or UID..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#131318] border border-zinc-800 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1 rounded-xl border border-zinc-800 bg-[#131318] p-1 text-[11px] font-bold">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "active7d", label: "Active 7d" },
+                  { id: "flagged", label: "Flagged" },
+                  { id: "banned", label: "Banned" },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setUserFilter(f.id)}
+                  className={`px-2.5 py-1 rounded-lg transition ${
+                    userFilter === f.id
+                      ? "bg-[#FF4D2D] text-white"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {usersLoading ? (
             <div className="h-32 rounded-2xl bg-zinc-900 animate-pulse border border-zinc-800" />
+          ) : users.length === 0 ? (
+            <div className="rounded-2xl border border-zinc-800 bg-[#131318] p-8 text-center text-xs text-zinc-500">
+              No users match this filter.
+            </div>
           ) : (
             <div className="space-y-2.5">
               {users.map((u) => {
                 const isSelf = firebaseUser?.uid === u.uid;
+                const inCooldown = Boolean(
+                  u.cooldownUntil &&
+                    nowMs > 0 &&
+                    new Date(u.cooldownUntil).getTime() > nowMs
+                );
                 return (
                   <div
                     key={u.uid}
                     className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
                       u.isBanned
                         ? "border-rose-500/40 bg-rose-500/5"
+                        : (u.suspiciousFlagCount || 0) > 0
+                        ? "border-amber-500/40 bg-amber-500/5"
                         : "border-zinc-800 bg-[#131318]"
                     }`}
                   >
@@ -364,22 +650,65 @@ function AdminInner() {
                             </span>
                           )}
                           {u.isBanned && (
-                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-black">
+                            <span
+                              className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-black"
+                              title={u.banReason || "Suspended"}
+                            >
                               BANNED
+                            </span>
+                          )}
+                          {(u.suspiciousFlagCount || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-black flex items-center gap-1">
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              {u.suspiciousFlagCount} FLAG
+                              {(u.suspiciousFlagCount || 0) > 1 ? "S" : ""}
+                            </span>
+                          )}
+                          {inCooldown && (
+                            <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 text-[10px] font-black">
+                              COOLDOWN
                             </span>
                           )}
                         </div>
                         <div className="text-[11px] text-zinc-400 truncate">
-                          {u.email} · {u.completedWorkouts}/32 workouts ·{" "}
-                          {u.defaultMode.toUpperCase()}
+                          {u.email} · {u.completedWorkouts} workouts ·{" "}
+                          {u.habitCount ?? 0} habits · {u.customProgramCount ?? 0}{" "}
+                          custom splits · Active {formatRelativeTime(u.lastActiveAt, nowMs)}
                         </div>
+                        {u.isBanned && u.banReason && (
+                          <div className="text-[11px] text-rose-300/80 truncate mt-0.5">
+                            Ban reason: {u.banReason}
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openUserActivity(u.uid)}
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold flex items-center gap-1 text-sky-300"
+                        title="View user activity and security log"
+                      >
+                        <Activity className="w-3 h-3" />
+                        Activity
+                      </button>
+
+                      {(u.suspiciousFlagCount || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => updateUser(u.uid, { clearFlags: true })}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] font-bold"
+                          title="Clear suspicious flags & cooldown"
+                        >
+                          Clear Flags
+                        </button>
+                      )}
+
                       {!isSelf && (
                         <>
                           <button
+                            type="button"
                             onClick={() =>
                               updateUser(u.uid, {
                                 role: u.role === "admin" ? "user" : "admin",
@@ -393,9 +722,16 @@ function AdminInner() {
                           </button>
 
                           <button
-                            onClick={() =>
-                              updateUser(u.uid, { isBanned: !u.isBanned })
-                            }
+                            type="button"
+                            onClick={() => {
+                              if (u.isBanned) {
+                                void updateUser(u.uid, { isBanned: false });
+                              } else {
+                                setBanModalTarget(u);
+                                setBanReasonInput("");
+                                setBanBlockEmail(false);
+                              }
+                            }}
                             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 ${
                               u.isBanned
                                 ? "bg-lime-500/20 text-lime-300"
@@ -409,6 +745,7 @@ function AdminInner() {
                       )}
 
                       <button
+                        type="button"
                         onClick={() =>
                           updateUser(u.uid, {
                             showOnLeaderboard: u.showOnLeaderboard === false,
@@ -431,13 +768,29 @@ function AdminInner() {
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => resetUserProgress(u.uid, u.email)}
-                        className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-rose-900/60 text-zinc-300 hover:text-rose-200 text-[11px] font-bold flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-amber-900/50 text-zinc-300 hover:text-amber-200 text-[11px] font-bold flex items-center gap-1"
                         title="Reset user workout progress"
                       >
                         <RotateCcw className="w-3 h-3" />
                         Reset
                       </button>
+
+                      {!isSelf && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteModalTarget(u);
+                            setDeleteBlockEmail(false);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-rose-900/70 text-zinc-300 hover:text-rose-200 text-[11px] font-bold flex items-center gap-1"
+                          title="Permanently delete user"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -736,6 +1089,288 @@ function AdminInner() {
                   </div>
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* User Activity Drawer/Modal */}
+      {(activityLoading || activityDetail) && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-[#131318] p-5 max-h-[85vh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+              <div>
+                <h3 className="font-black text-base flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-sky-400" />
+                  {activityDetail
+                    ? `${activityDetail.user.displayName} · Activity & Audit`
+                    : "Loading User Activity..."}
+                </h3>
+                {activityDetail && (
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    {activityDetail.user.email} · UID: {activityDetail.user.uid}
+                    {activityDetail.isEmailBlocked ? " · EMAIL BLOCKED" : ""}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActivityDetail(null);
+                  setActivityLoading(false);
+                }}
+                className="p-1.5 rounded-lg hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {activityLoading ? (
+              <div className="h-40 rounded-xl bg-zinc-900 animate-pulse" />
+            ) : activityDetail ? (
+              <>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                  {[
+                    {
+                      label: "Completed",
+                      val: activityDetail.counts.completedWorkouts,
+                    },
+                    { label: "Total Logs", val: activityDetail.counts.totalWorkouts },
+                    { label: "Habits", val: activityDetail.counts.habits },
+                    {
+                      label: "Measures",
+                      val: activityDetail.counts.measurements,
+                    },
+                    { label: "Retests", val: activityDetail.counts.benchmarks },
+                    { label: "Splits", val: activityDetail.counts.customPrograms },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5"
+                    >
+                      <div className="text-[10px] text-zinc-400">{item.label}</div>
+                      <div className="text-base font-black text-white">{item.val}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-3 text-[11px] text-zinc-400">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" />
+                    Last active:{" "}
+                    <strong className="text-zinc-200">
+                      {formatRelativeTime(activityDetail.user.lastActiveAt, nowMs)}
+                    </strong>
+                  </span>
+                  <span>
+                    Joined:{" "}
+                    <strong className="text-zinc-200">
+                      {activityDetail.user.createdAt?.slice(0, 10) || "—"}
+                    </strong>
+                  </span>
+                  <span>
+                    Flags:{" "}
+                    <strong className="text-amber-300">
+                      {activityDetail.user.suspiciousFlagCount || 0}
+                    </strong>
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400">
+                    Recent Workout Sessions ({activityDetail.recentSessions.length})
+                  </h4>
+                  {activityDetail.recentSessions.length === 0 ? (
+                    <p className="text-xs text-zinc-500">No workouts logged.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      {activityDetail.recentSessions.map((s) => (
+                        <div
+                          key={s._id}
+                          className="rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                        >
+                          <div>
+                            <span className="font-bold">
+                              {s.programKey} · C{s.cycleNumber} W{s.week} Day{" "}
+                              {s.dayId}
+                            </span>
+                            <span className="text-zinc-400 ml-2">
+                              {s.sessionDate} · {s.mode.toUpperCase()}
+                              {s.durationMinutes ? ` · ${s.durationMinutes}m` : ""}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              s.completed
+                                ? "bg-lime-500/20 text-lime-300"
+                                : "bg-zinc-800 text-zinc-400"
+                            }`}
+                          >
+                            {s.completed ? "DONE" : "DRAFT"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400">
+                    Audit &amp; Security Log ({activityDetail.recentEvents.length})
+                  </h4>
+                  {activityDetail.recentEvents.length === 0 ? (
+                    <p className="text-xs text-zinc-500">No events logged yet.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                      {activityDetail.recentEvents.map((ev) => (
+                        <div
+                          key={ev._id}
+                          className={`rounded-xl border px-3 py-2 text-xs ${
+                            ev.severity === "high"
+                              ? "border-rose-500/40 bg-rose-500/10"
+                              : ev.severity === "warn"
+                              ? "border-amber-500/40 bg-amber-500/10"
+                              : "border-zinc-800 bg-zinc-900/60"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold uppercase text-[10px] text-zinc-300">
+                              {ev.action}
+                            </span>
+                            <span className="text-[10px] text-zinc-500">
+                              {formatRelativeTime(ev.createdAt, nowMs)}
+                              {ev.ip && ev.ip !== "unknown" ? ` · ${ev.ip}` : ""}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-zinc-300 mt-0.5">
+                            {ev.summary}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Ban User Modal */}
+      {banModalTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/40 bg-[#131318] p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-sm text-rose-200 flex items-center gap-2">
+                <Ban className="w-4 h-4 text-rose-400" />
+                Ban {banModalTarget.displayName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBanModalTarget(null)}
+                className="p-1 rounded-lg hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-zinc-400">
+              Disables {banModalTarget.email} in Firebase Auth, revokes active sessions, hides them from the leaderboard, and blocks all API access.
+            </p>
+            <div className="space-y-2">
+              <label className="text-[11px] font-bold text-zinc-300 block">
+                Suspension Reason (shown to user)
+              </label>
+              <input
+                type="text"
+                value={banReasonInput}
+                onChange={(e) => setBanReasonInput(e.target.value)}
+                placeholder="e.g. Automated spam / leaderboard manipulation"
+                className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={banBlockEmail}
+                onChange={(e) => setBanBlockEmail(e.target.checked)}
+                className="accent-rose-500"
+              />
+              Also block email ({banModalTarget.email}) from re-registering
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBanModalTarget(null)}
+                className="px-3.5 py-2 rounded-xl bg-zinc-800 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = banModalTarget;
+                  setBanModalTarget(null);
+                  await updateUser(target.uid, {
+                    isBanned: true,
+                    banReason: banReasonInput.trim() || undefined,
+                    blockEmail: banBlockEmail,
+                  });
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black"
+              >
+                Confirm Ban
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete User Modal */}
+      {deleteModalTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/40 bg-[#131318] p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-sm text-rose-200 flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-rose-400" />
+                Delete {deleteModalTarget.displayName}?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeleteModalTarget(null)}
+                className="p-1 rounded-lg hover:bg-zinc-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-zinc-400">
+              Permanently deletes <strong className="text-white">{deleteModalTarget.email}</strong>, all workout logs, habits, measurements, benchmarks, custom programs, and their Firebase Auth account. This cannot be undone.
+            </p>
+            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={deleteBlockEmail}
+                onChange={(e) => setDeleteBlockEmail(e.target.checked)}
+                className="accent-rose-500"
+              />
+              Also block email from creating a new account
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteModalTarget(null)}
+                className="px-3.5 py-2 rounded-xl bg-zinc-800 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  deleteUserAccount(deleteModalTarget.uid, deleteBlockEmail)
+                }
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black"
+              >
+                Delete User Permanently
+              </button>
             </div>
           </div>
         </div>

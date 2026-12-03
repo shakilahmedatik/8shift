@@ -4,10 +4,18 @@ import { ProgramTemplate, IProgramTemplate } from "@/models/ProgramTemplate";
 import { PHASES, WARMUP_ITEMS, COOLDOWN_ITEMS } from "@/lib/program-data";
 import { SYSTEM_PROGRAMS } from "@/lib/program-catalog";
 import { hydrateSystemProgram } from "@/lib/program-hydration";
+import { enforceRateLimit } from "@/lib/security";
+import { handleApiError } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
   try {
-    const key = (req.nextUrl.searchParams.get("key") || "transform8").trim();
+    await enforceRateLimit(req, {
+      scope: "program:get",
+      limit: 120,
+      windowMs: 60_000,
+      l1Only: true,
+    });
+    const key = (req.nextUrl.searchParams.get("key") || "transform8").trim().slice(0, 80);
     let program: IProgramTemplate | null = null;
 
     if (process.env.MONGODB_URI) {
@@ -89,15 +97,21 @@ export async function GET(req: NextRequest) {
       };
     }
 
-    return NextResponse.json({
-      program,
-      days: program.days,
-      phases: PHASES,
-      warmup: WARMUP_ITEMS,
-      cooldown: COOLDOWN_ITEMS,
-    });
+    return NextResponse.json(
+      {
+        program,
+        days: program.days,
+        phases: PHASES,
+        warmup: WARMUP_ITEMS,
+        cooldown: COOLDOWN_ITEMS,
+      },
+      {
+        headers: program.isSystem
+          ? { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" }
+          : undefined,
+      }
+    );
   } catch (err) {
-    console.error("GET /api/program error:", err);
-    return NextResponse.json({ error: "Failed to load program" }, { status: 500 });
+    return handleApiError(err);
   }
 }

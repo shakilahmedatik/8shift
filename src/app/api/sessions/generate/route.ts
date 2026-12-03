@@ -4,6 +4,13 @@ import { ExerciseAsset, IExerciseAsset } from "@/models/ExerciseAsset";
 import { canonicalizeExerciseSlug, inferClipType } from "@/lib/asset-taxonomy";
 import { matchesUserEquipment } from "@/lib/smart-swap";
 import type { MetricType } from "@/models/WorkoutSessionLog";
+import {
+  enforceRateLimit,
+  getCachedValue,
+  readJsonWithLimit,
+  setCachedValue,
+} from "@/lib/security";
+import { handleApiError } from "@/lib/api-utils";
 
 export type GeneratorFocus =
   | "full_body"
@@ -117,17 +124,29 @@ function targetCountFromDuration(minutes: number): number {
 
 export async function POST(req: NextRequest) {
   try {
+    await enforceRateLimit(req, {
+      scope: "sessions:generate",
+      limit: 60,
+      windowMs: 60_000,
+    });
+
     if (!process.env.MONGODB_URI) {
       return NextResponse.json(
         { error: "Database connection not configured" },
         { status: 500 }
       );
     }
-    await connectDB();
 
-    const body = await req.json().catch(() => ({}));
+    const body = await readJsonWithLimit<Record<string, unknown>>(req).catch(
+      (err) => {
+        if (err instanceof Error && err.message === "PAYLOAD_TOO_LARGE") throw err;
+        return {} as Record<string, unknown>;
+      }
+    );
     const focus: GeneratorFocus =
-      body.focus && body.focus in FOCUS_SLOTS ? body.focus : "full_body";
+      typeof body.focus === "string" && body.focus in FOCUS_SLOTS
+        ? (body.focus as GeneratorFocus)
+        : "full_body";
     const durationMinutes = Math.max(15, Math.min(75, Number(body.durationMinutes) || 35));
     const mode: "home" | "gym" = body.mode === "gym" ? "gym" : "home";
     const stage: "beginner" | "intermediate" | "advanced" =
@@ -135,11 +154,11 @@ export async function POST(req: NextRequest) {
         ? body.experienceLevel
         : "intermediate";
     const eqList: string[] = Array.isArray(body.equipmentAccess)
-      ? body.equipmentAccess.map((s: unknown) => String(s).toLowerCase())
+      ? body.equipmentAccess.slice(0, 30).map((s: unknown) => String(s).toLowerCase())
       : ["bodyweight", "dumbbell"];
     const excluded = new Set<string>(
       Array.isArray(body.excludedJoints)
-        ? body.excludedJoints.map((s: unknown) => String(s).toLowerCase())
+        ? body.excludedJoints.slice(0, 20).map((s: unknown) => String(s).toLowerCase())
         : []
     );
 
@@ -147,11 +166,16 @@ export async function POST(req: NextRequest) {
     const desiredCount = targetCountFromDuration(durationMinutes);
     const activeSlots = spec.slots.slice(0, desiredCount);
 
-    const allDocs = (await ExerciseAsset.find({
-      duplicateOf: { $exists: false },
-      needsReview: { $ne: true },
-      clipType: { $ne: "exclude" },
-    }).lean()) as unknown as IExerciseAsset[];
+    let allDocs = getCachedValue<IExerciseAsset[]>("assets:generator-pool");
+    if (!allDocs) {
+      await connectDB();
+      allDocs = (await ExerciseAsset.find({
+        duplicateOf: { $exists: false },
+        needsReview: { $ne: true },
+        clipType: { $ne: "exclude" },
+      }).lean()) as unknown as IExerciseAsset[];
+      setCachedValue("assets:generator-pool", allDocs, 5 * 60_000);
+    }
 
     const cleanPool = allDocs.filter((d) => {
       const ct = d.clipType || inferClipType(d.name, d.movementPattern);
@@ -271,10 +295,6 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ program });
   } catch (err) {
-    console.error("POST /api/sessions/generate error:", err);
-    return NextResponse.json(
-      { error: "Failed to generate workout" },
-      { status: 500 }
-    );
+    return handleApiError(err);
   }
 }

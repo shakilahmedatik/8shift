@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/firebase-admin";
 import { handleApiError } from "@/lib/api-utils";
 import { ProgramTemplate } from "@/models/ProgramTemplate";
+import {
+  enforceRateLimit,
+  invalidateCachePrefix,
+  readJsonWithLimit,
+} from "@/lib/security";
+import { validateProgramDays } from "@/lib/validation";
 
 export async function GET(
   req: NextRequest,
@@ -33,6 +39,13 @@ export async function PATCH(
   try {
     const { key } = await context.params;
     const { uid, isAdmin } = await requireAuth(req);
+    await enforceRateLimit(req, {
+      scope: "programs:patch",
+      identifier: uid,
+      limit: 60,
+      windowMs: 60_000,
+      uid,
+    });
 
     const existing = await ProgramTemplate.findOne({ key }).lean();
     if (!existing) {
@@ -46,18 +59,23 @@ export async function PATCH(
       throw new Error("FORBIDDEN");
     }
 
-    const body = await req.json();
+    const body = await readJsonWithLimit<Record<string, unknown>>(req);
     const updates: Record<string, unknown> = {};
     if (typeof body.name === "string" && body.name.trim()) {
-      updates.name = body.name.trim();
+      updates.name = body.name.trim().slice(0, 100);
     }
     if (typeof body.description === "string") {
-      updates.description = body.description.trim();
+      updates.description = body.description.trim().slice(0, 500);
     }
-    if (["beginner", "intermediate", "advanced"].includes(body.difficulty)) {
+    if (
+      body.difficulty === "beginner" ||
+      body.difficulty === "intermediate" ||
+      body.difficulty === "advanced"
+    ) {
       updates.difficulty = body.difficulty;
     }
     if (
+      typeof body.trackCategory === "string" &&
       [
         "transformation",
         "hypertrophy",
@@ -73,9 +91,14 @@ export async function PATCH(
     if (typeof body.weeks === "number" && body.weeks >= 1 && body.weeks <= 52) {
       updates.weeks = Math.floor(body.weeks);
     }
-    if (Array.isArray(body.days) && body.days.length > 0) {
-      updates.days = body.days;
-      updates.daysPerWeek = body.days.length;
+    if (body.days !== undefined) {
+      const daysCheck = validateProgramDays(body.days);
+      if (!daysCheck.ok) {
+        return NextResponse.json({ error: daysCheck.error }, { status: 400 });
+      }
+      const arr = body.days as unknown[];
+      updates.days = arr;
+      updates.daysPerWeek = arr.length;
     }
 
     const updated = await ProgramTemplate.findOneAndUpdate(
@@ -83,6 +106,10 @@ export async function PATCH(
       { $set: updates },
       { returnDocument: "after" }
     ).lean();
+
+    if (existing.isSystem) {
+      invalidateCachePrefix("programs:system");
+    }
 
     return NextResponse.json({ program: updated });
   } catch (err) {
@@ -97,6 +124,13 @@ export async function DELETE(
   try {
     const { key } = await context.params;
     const { uid, isAdmin } = await requireAuth(req);
+    await enforceRateLimit(req, {
+      scope: "programs:delete",
+      identifier: uid,
+      limit: 60,
+      windowMs: 60_000,
+      uid,
+    });
 
     const existing = await ProgramTemplate.findOne({ key }).lean();
     if (!existing) {

@@ -70,7 +70,14 @@ export interface UserProfileData {
   onboardingCompleted: boolean;
   showOnLeaderboard?: boolean;
   isBanned?: boolean;
+  banReason?: string;
   scheduleOverrides: ScheduleOverride[];
+}
+
+export interface BanStatus {
+  banned: boolean;
+  reason?: string;
+  emailBlocked?: boolean;
 }
 
 export interface TrainingPreferences {
@@ -133,6 +140,7 @@ interface AppContextValue {
   authLoading: boolean;
   isFirebaseConfigured: boolean;
   profile: UserProfileData | null;
+  banStatus: BanStatus | null;
   trainingPrefs: TrainingPreferences;
   updateTrainingPrefs: (patch: Partial<TrainingPreferences>) => Promise<void>;
   weightUnit: WeightUnit;
@@ -148,6 +156,8 @@ interface AppContextValue {
   logout: () => Promise<void>;
   authFetch: (url: string, init?: RequestInit) => Promise<Response>;
   updateProfile: (patch: Partial<UserProfileData>) => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  setProfileState: (next: UserProfileData | null) => void;
   activeProgram: ProgramTemplateDTO | null;
   programDays: ProgramDayDTO[];
   phases: PhaseConfig[];
@@ -171,6 +181,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseConfigured);
   const [profile, setProfile] = useState<UserProfileData | null>(null);
+  const [banStatus, setBanStatus] = useState<BanStatus | null>(null);
   const [activeProgram, setActiveProgram] = useState<ProgramTemplateDTO | null>(null);
 
   const isClient = useSyncExternalStore(
@@ -364,8 +375,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (res.ok) {
             const data = await res.json();
             setProfile(data.user);
+            setBanStatus(null);
             if (data.user?.weightUnit === "kg" || data.user?.weightUnit === "lbs") {
               saveLocalWeightUnit(data.user.weightUnit);
+            }
+          } else if (res.status === 403) {
+            const data = await res.json().catch(() => ({}));
+            if (data?.code === "BANNED" || data?.code === "EMAIL_BLOCKED") {
+              setProfile(null);
+              setBanStatus({
+                banned: true,
+                reason: data.banReason || data.error || "Account suspended by admin",
+                emailBlocked: data.code === "EMAIL_BLOCKED",
+              });
             }
           }
         } catch (err) {
@@ -373,6 +395,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         setProfile(null);
+        setBanStatus(null);
       }
       setAuthLoading(false);
     });
@@ -445,6 +468,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [firebaseUser, updateProfile]
   );
 
+  const refreshProfile = useCallback(async () => {
+    if (!firebaseUser) return;
+    try {
+      const res = await authFetch("/api/profile");
+      if (res.ok) {
+        const data = await res.json();
+        setProfile(data.user);
+        setBanStatus(null);
+      }
+    } catch {
+      // ignore
+    }
+  }, [firebaseUser, authFetch]);
+
   const loginWithGoogle = useCallback(async () => {
     await signInWithGoogle();
   }, []);
@@ -452,6 +489,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await signOut();
     setProfile(null);
+    setBanStatus(null);
   }, []);
 
   return (
@@ -461,6 +499,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authLoading,
         isFirebaseConfigured,
         profile,
+        banStatus,
         trainingPrefs,
         updateTrainingPrefs,
         weightUnit,
@@ -476,6 +515,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         logout,
         authFetch,
         updateProfile,
+        refreshProfile,
+        setProfileState: setProfile,
         activeProgram,
         programDays: activeProgram?.days || [],
         phases: PHASES,

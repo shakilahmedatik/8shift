@@ -5,6 +5,13 @@ import { WorkoutSessionLog } from "@/models/WorkoutSessionLog";
 import { BenchmarkRetest } from "@/models/BenchmarkRetest";
 import { DailyHabitLog } from "@/models/DailyHabitLog";
 import { SYSTEM_PROGRAMS } from "@/lib/program-catalog";
+import {
+  enforceRateLimit,
+  getCachedValue,
+  setCachedValue,
+} from "@/lib/security";
+import { handleApiError } from "@/lib/api-utils";
+import { RateLimitError } from "@/lib/security";
 
 export interface LeaderboardEntry {
   rank: number;
@@ -58,6 +65,12 @@ function computeWeeklyStreak(dates: string[], nowMs: number): number {
 
 export async function GET(req: NextRequest) {
   try {
+    await enforceRateLimit(req, {
+      scope: "leaderboard:get",
+      limit: 90,
+      windowMs: 60_000,
+    });
+
     if (!process.env.MONGODB_URI) {
       return NextResponse.json({
         leaderboard: [],
@@ -66,8 +79,22 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const stageParam = (req.nextUrl.searchParams.get("stage") || "all").toLowerCase();
-    const boardParam = (req.nextUrl.searchParams.get("board") || "challenge").toLowerCase();
+    const stageParam = (req.nextUrl.searchParams.get("stage") || "all")
+      .toLowerCase()
+      .slice(0, 20);
+    const boardParam = (req.nextUrl.searchParams.get("board") || "challenge")
+      .toLowerCase()
+      .slice(0, 20);
+
+    const cacheKey = `leaderboard:${stageParam}:${boardParam}`;
+    const cached = getCachedValue<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      return NextResponse.json(cached, {
+        headers: {
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+        },
+      });
+    }
 
     await connectDB();
 
@@ -288,13 +315,32 @@ export async function GET(req: NextRequest) {
     const challengeLeaderboard = rankList(challengeUnsorted);
     const consistencyLeaderboard = rankList(consistencyUnsorted);
 
-    return NextResponse.json({
+    const payload = {
       leaderboard:
         boardParam === "consistency" ? consistencyLeaderboard : challengeLeaderboard,
       challengeLeaderboard,
       consistencyLeaderboard,
+    };
+
+    setCachedValue(cacheKey, payload, 30_000);
+
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+      },
     });
   } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "digest" in err &&
+      (err as { digest?: string }).digest === "NEXT_PRERENDER_INTERRUPTED"
+    ) {
+      throw err;
+    }
+    if (err instanceof RateLimitError) {
+      return handleApiError(err);
+    }
     console.error("GET /api/leaderboard error:", err);
     return NextResponse.json({
       leaderboard: [],

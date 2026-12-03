@@ -37,6 +37,12 @@ export interface IUserProfile {
   onboardingCompleted: boolean;
   showOnLeaderboard: boolean;
   isBanned: boolean;
+  banReason?: string;
+  bannedAt?: Date;
+  lastActiveAt?: Date;
+  suspiciousFlagCount?: number;
+  lastFlaggedAt?: Date;
+  cooldownUntil?: Date;
   scheduleOverrides: IScheduleOverride[];
   createdAt?: Date;
   updatedAt?: Date;
@@ -87,6 +93,12 @@ const UserProfileSchema = new Schema<IUserProfile>(
     onboardingCompleted: { type: Boolean, default: false },
     showOnLeaderboard: { type: Boolean, default: true },
     isBanned: { type: Boolean, default: false },
+    banReason: { type: String },
+    bannedAt: { type: Date },
+    lastActiveAt: { type: Date, default: () => new Date(), index: true },
+    suspiciousFlagCount: { type: Number, default: 0 },
+    lastFlaggedAt: { type: Date },
+    cooldownUntil: { type: Date },
     scheduleOverrides: { type: [ScheduleOverrideSchema], default: [] },
   },
   { timestamps: true }

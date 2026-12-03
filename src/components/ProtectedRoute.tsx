@@ -15,7 +15,8 @@ export function ProtectedRoute({
   requireAdmin = false,
 }: ProtectedRouteProps) {
   const router = useRouter();
-  const { firebaseUser, authLoading, profile, loginWithGoogle } = useApp();
+  const { firebaseUser, authLoading, profile, banStatus, loginWithGoogle, logout } =
+    useApp();
 
   const isAdmin = Boolean(profile?.isAdmin || profile?.role === "admin");
 
@@ -52,14 +53,22 @@ export function ProtectedRoute({
     );
   }
 
-  if (profile?.isBanned) {
+  if (banStatus?.banned || profile?.isBanned) {
+    const reason = banStatus?.reason || profile?.banReason;
     return (
-      <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-8 text-center space-y-2 my-6">
+      <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-8 text-center space-y-3 my-6">
         <Ban className="w-10 h-10 text-rose-400 mx-auto" />
         <h2 className="text-lg font-black text-rose-200">Account Suspended</h2>
-        <p className="text-xs text-rose-300/80">
-          Your account has been suspended by an administrator.
+        <p className="text-xs text-rose-300/80 max-w-md mx-auto">
+          {reason || "Your account has been suspended by an administrator."}
         </p>
+        <button
+          type="button"
+          onClick={logout}
+          className="px-4 py-2 rounded-xl bg-zinc-900 border border-rose-500/40 hover:bg-zinc-800 text-xs font-bold text-rose-200"
+        >
+          Sign Out
+        </button>
       </div>
     );
   }

@@ -19,6 +19,7 @@ import {
   getGuestHabits,
   getGuestMeasurements,
   getGuestSessions,
+  removeSessionFromOfflineStore,
   saveGuestMeasurements,
   type GuestHabitEntry,
 } from "@/lib/offline-store";
@@ -85,7 +86,11 @@ export default function ProgressPage() {
     thighsCm: "",
   });
 
-  const [sessions, setSessions] = useState<AnalyticsSessionInput[]>([]);
+  const [sessions, setSessions] = useState<
+    (AnalyticsSessionInput & { _id?: string; clientSessionId?: string })[]
+  >([]);
+  const [showAllSessions, setShowAllSessions] = useState(false);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [habits, setHabits] = useState<GuestHabitEntry[]>([]);
   const [prs, setPrs] = useState<PrEntry[]>([]);
   const [alerts, setAlerts] = useState<
@@ -245,6 +250,45 @@ export default function ProgressPage() {
     }
     await authFetch(`/api/measurements?id=${id}`, { method: "DELETE" });
     setMeasurements((prev) => prev.filter((m) => m._id !== id));
+  }
+
+  async function deleteWorkoutSession(
+    s: AnalyticsSessionInput & { _id?: string; clientSessionId?: string }
+  ) {
+    const key =
+      s._id ||
+      `${s.programKey || "transform8"}:${s.cycleNumber || 1}:${s.week}:${s.dayId}`;
+    if (
+      !window.confirm(
+        `Delete workout W${s.week} · Day ${s.dayId} (${s.sessionDate})? This will also update your PRs and analytics.`
+      )
+    ) {
+      return;
+    }
+    setDeletingKey(key);
+    try {
+      if (firebaseUser) {
+        const params = new URLSearchParams();
+        if (s._id) {
+          params.set("id", s._id);
+        } else {
+          params.set("programKey", s.programKey || "transform8");
+          params.set("cycleNumber", String(s.cycleNumber || 1));
+          params.set("week", String(s.week));
+          params.set("dayId", s.dayId);
+        }
+        await authFetch(`/api/sessions?${params.toString()}`, { method: "DELETE" });
+      }
+      removeSessionFromOfflineStore({
+        programKey: s.programKey,
+        cycleNumber: s.cycleNumber,
+        week: s.week,
+        dayId: s.dayId,
+      });
+      await loadProgressData();
+    } finally {
+      setDeletingKey(null);
+    }
   }
 
   const benchmarkKeyMap = {
@@ -719,29 +763,48 @@ export default function ProgressPage() {
         </div>
       </section>
 
-      {/* Recent Workout Recap Share Cards */}
+      {/* Workout History & Recap Share Cards */}
       {sessions.length > 0 && (
         <section className="rounded-2xl border border-zinc-800 bg-[#131318] p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-black">Recent Workout Recaps</h2>
-            <span className="text-[11px] text-zinc-500">
-              Export 1-tap PNG workout summary cards
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-black">Workout History &amp; Recaps</h2>
+              <p className="text-[11px] text-zinc-500">
+                Export 1-tap PNG workout summary cards or remove individual logged sessions
+              </p>
+            </div>
+            {sessions.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSessions((v) => !v)}
+                className="px-3 py-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-bold text-zinc-300"
+              >
+                {showAllSessions ? "Show Recent (6)" : `Show All (${sessions.length})`}
+              </button>
+            )}
           </div>
           <div className="grid sm:grid-cols-2 gap-2.5">
-            {[...sessions]
-              .filter((s) => s.completed !== false)
-              .slice(-4)
-              .reverse()
-              .map((s, idx) => (
+            {(showAllSessions
+              ? [...sessions].reverse()
+              : [...sessions].slice(-6).reverse()
+            ).map((s, idx) => {
+              const rowKey =
+                s._id ||
+                `${s.programKey || "transform8"}-${s.cycleNumber || 1}-${s.week}-${s.dayId}-${idx}`;
+              const isDeleting =
+                deletingKey ===
+                (s._id ||
+                  `${s.programKey || "transform8"}:${s.cycleNumber || 1}:${s.week}:${s.dayId}`);
+              return (
                 <div
-                  key={`${s.sessionDate}-${s.dayId}-${idx}`}
+                  key={rowKey}
                   className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-bold truncate">
                       W{s.week} · Day {s.dayId}
                       {s.programKey ? ` (${s.programKey})` : ""}
+                      {s.completed === false ? " · Draft" : ""}
                     </div>
                     <div className="text-[11px] text-zinc-400">
                       {s.sessionDate}
@@ -749,17 +812,29 @@ export default function ProgressPage() {
                       {s.sessionRpe ? ` · RPE ${s.sessionRpe}` : ""}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openWorkoutRecapShareCard(s)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold shrink-0"
-                    title="Share Workout Recap Card"
-                  >
-                    <Share2 className="w-3.5 h-3.5 text-lime-400" />
-                    Recap
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openWorkoutRecapShareCard(s)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold"
+                      title="Share Workout Recap Card"
+                    >
+                      <Share2 className="w-3.5 h-3.5 text-lime-400" />
+                      Recap
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => deleteWorkoutSession(s)}
+                      className="p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-900/60 text-zinc-400 hover:text-rose-300 disabled:opacity-50"
+                      title="Delete workout session"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-              ))}
+              );
+            })}
           </div>
         </section>
       )}

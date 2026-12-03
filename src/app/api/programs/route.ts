@@ -2,12 +2,32 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import { requireAuth } from "@/lib/firebase-admin";
 import { handleApiError } from "@/lib/api-utils";
-import { ProgramTemplate, IProgramTemplate } from "@/models/ProgramTemplate";
+import {
+  ProgramTemplate,
+  IProgramTemplate,
+  IProgramDay,
+} from "@/models/ProgramTemplate";
 import { SYSTEM_PROGRAMS } from "@/lib/program-catalog";
 import { seedAllSystemPrograms } from "@/lib/program-hydration";
+import {
+  enforceRateLimit,
+  getCachedValue,
+  getClientIp,
+  logActivityEvent,
+  readJsonWithLimit,
+  setCachedValue,
+} from "@/lib/security";
+import { validateProgramDays } from "@/lib/validation";
 
 export async function GET(req: NextRequest) {
   try {
+    await enforceRateLimit(req, {
+      scope: "programs:get",
+      limit: 120,
+      windowMs: 60_000,
+      l1Only: true,
+    });
+
     let uid: string | null = null;
     if (req.headers.get("authorization")) {
       try {
@@ -25,6 +45,20 @@ export async function GET(req: NextRequest) {
           isSystem: true,
         })),
       });
+    }
+
+    if (!uid) {
+      const cached = getCachedValue<IProgramTemplate[]>("programs:system");
+      if (cached) {
+        return NextResponse.json(
+          { programs: cached },
+          {
+            headers: {
+              "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+            },
+          }
+        );
+      }
     }
 
     await connectDB();
@@ -45,19 +79,52 @@ export async function GET(req: NextRequest) {
       .sort({ isSystem: -1, createdAt: 1 })
       .lean<IProgramTemplate[]>();
 
+    if (!uid) {
+      setCachedValue("programs:system", programs, 60_000);
+      return NextResponse.json(
+        { programs },
+        {
+          headers: {
+            "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+          },
+        }
+      );
+    }
+
     return NextResponse.json({ programs });
   } catch (err) {
-    console.error("GET /api/programs error:", err);
-    return NextResponse.json({ error: "Failed to load programs" }, { status: 500 });
+    return handleApiError(err);
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const { uid } = await requireAuth(req);
-    const body = await req.json();
+    const { uid, email } = await requireAuth(req);
+    const ip = getClientIp(req);
 
-    const name = (body.name || "").trim();
+    await enforceRateLimit(req, {
+      scope: "programs:post",
+      identifier: uid,
+      limit: 30,
+      windowMs: 60_000,
+      uid,
+      email,
+    });
+
+    const existingCustomCount = await ProgramTemplate.countDocuments({
+      ownerUid: uid,
+      isSystem: false,
+    });
+    if (existingCustomCount >= 100) {
+      return NextResponse.json(
+        { error: "Maximum 100 custom programs reached. Delete older custom splits first." },
+        { status: 400 }
+      );
+    }
+
+    const body = await readJsonWithLimit<Record<string, unknown>>(req);
+
+    const name = typeof body.name === "string" ? body.name.trim().slice(0, 100) : "";
     if (!name) {
       return NextResponse.json({ error: "Program name is required" }, { status: 400 });
     }
@@ -69,33 +136,68 @@ export async function POST(req: NextRequest) {
       .slice(0, 32);
     const key = `custom-${uid.slice(0, 6)}-${slugBase || "split"}-${Date.now().toString(36)}`;
 
-    // Optional fork from existing template
-    let days = Array.isArray(body.days) ? body.days : [];
-    let description = (body.description || "").trim() || "Custom training split.";
+    let days: unknown = Array.isArray(body.days) ? body.days : [];
+    let description =
+      typeof body.description === "string" && body.description.trim()
+        ? body.description.trim().slice(0, 500)
+        : "Custom training split.";
     let weeks = Math.max(1, Math.min(52, Number(body.weeks) || 8));
-    let difficulty =
+    let difficulty: "beginner" | "intermediate" | "advanced" =
       body.difficulty === "beginner" || body.difficulty === "advanced"
         ? body.difficulty
         : "intermediate";
-    let trackCategory = body.trackCategory || "custom";
+    let trackCategory: IProgramTemplate["trackCategory"] =
+      typeof body.trackCategory === "string" &&
+      [
+        "transformation",
+        "hypertrophy",
+        "strength",
+        "calisthenics",
+        "conditioning",
+        "mobility",
+        "custom",
+      ].includes(body.trackCategory)
+        ? (body.trackCategory as IProgramTemplate["trackCategory"])
+        : "custom";
 
     if (body.forkFromKey && typeof body.forkFromKey === "string") {
-      const source = await ProgramTemplate.findOne({ key: body.forkFromKey }).lean();
+      const source = await ProgramTemplate.findOne({
+        key: body.forkFromKey.slice(0, 80),
+      }).lean();
       if (source) {
         days = source.days;
-        description = body.description || `Customized from ${source.name}`;
+        description =
+          typeof body.description === "string" && body.description.trim()
+            ? body.description.trim().slice(0, 500)
+            : `Customized from ${source.name}`;
         weeks = body.weeks ? weeks : source.weeks || 8;
-        difficulty = body.difficulty || source.difficulty || "intermediate";
+        difficulty =
+          body.difficulty === "beginner" ||
+          body.difficulty === "intermediate" ||
+          body.difficulty === "advanced"
+            ? body.difficulty
+            : source.difficulty || "intermediate";
         trackCategory = "custom";
       }
     }
 
-    if (!Array.isArray(days) || days.length === 0) {
-      return NextResponse.json(
-        { error: "At least one workout day is required" },
-        { status: 400 }
-      );
+    const daysValidation = validateProgramDays(days);
+    if (!daysValidation.ok) {
+      if (daysValidation.suspicious) {
+        void logActivityEvent({
+          uid,
+          email,
+          ip,
+          category: "security",
+          action: "payload_rejected",
+          severity: "warn",
+          summary: `Rejected oversized custom program: ${daysValidation.error}`,
+        });
+      }
+      return NextResponse.json({ error: daysValidation.error }, { status: 400 });
     }
+
+    const validatedDays = days as IProgramDay[];
 
     const created = await ProgramTemplate.create({
       key,
@@ -104,10 +206,20 @@ export async function POST(req: NextRequest) {
       trackCategory,
       difficulty,
       weeks,
-      daysPerWeek: days.length,
+      daysPerWeek: validatedDays.length,
       isSystem: false,
       ownerUid: uid,
-      days,
+      days: validatedDays,
+    });
+
+    void logActivityEvent({
+      uid,
+      email,
+      ip,
+      category: "program",
+      action: "program_created",
+      severity: "info",
+      summary: `Created custom program "${name}" (${validatedDays.length} days)`,
     });
 
     return NextResponse.json({ program: created }, { status: 201 });

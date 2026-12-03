@@ -18,6 +18,13 @@ import {
   isPlateLoadedExercise,
 } from "@/lib/units";
 import { computeSessionProgressions } from "@/lib/progression";
+import {
+  escapeRegex,
+  isSafeHttpUrl,
+  validateMeasurementPayload,
+  validateProgramDays,
+  validateSessionPayload,
+} from "@/lib/validation";
 
 interface EnrichedAssetFixture {
   localKey: string;
@@ -345,5 +352,75 @@ describe("Pro analytics, cross-track history & schedule shift", () => {
     ]);
     assert.equal(prog.lastByExercise["T8_A2"]?.topWeightKg, 70);
     assert.equal(prog.lastByExercise["T8_A2"]?.sets.length, 1);
+  });
+});
+
+describe("Security validation, ReDoS escaping, and payload bounds", () => {
+  it("escapes regex metacharacters and validates safe URLs", () => {
+    assert.equal(escapeRegex("bench (1)+[a]*?"), "bench \\(1\\)\\+\\[a\\]\\*\\?");
+    assert.equal(isSafeHttpUrl("https://res.cloudinary.com/demo/video.mp4"), true);
+    assert.equal(isSafeHttpUrl("javascript:alert(1)"), false);
+  });
+
+  it("validates workout session payloads and flags extreme spoofed inputs", () => {
+    const valid = validateSessionPayload({
+      week: 2,
+      cycleNumber: 1,
+      dayId: "A",
+      programKey: "transform8",
+      mode: "gym",
+      completed: true,
+      exercises: [
+        {
+          exerciseId: "T8_A1",
+          exerciseName: "Barbell Bench Press",
+          sets: [{ setNumber: 1, weightKg: 80, reps: 8, completed: true }],
+        },
+      ],
+    });
+    assert.equal(valid.ok, true);
+
+    const bogusWeight = validateSessionPayload({
+      week: 1,
+      dayId: "A",
+      exercises: [
+        {
+          exerciseId: "T8_A1",
+          exerciseName: "Barbell Bench Press",
+          sets: [{ setNumber: 1, weightKg: 99999, reps: 10, completed: true }],
+        },
+      ],
+    });
+    assert.equal(bogusWeight.ok, false);
+    if (!bogusWeight.ok) {
+      assert.equal(bogusWeight.suspicious, true);
+    }
+
+    const tooManyExercises = validateSessionPayload({
+      week: 1,
+      dayId: "A",
+      exercises: Array.from({ length: 45 }, (_, i) => ({
+        exerciseId: `EX_${i}`,
+        exerciseName: "Push-Up",
+        sets: [],
+      })),
+    });
+    assert.equal(tooManyExercises.ok, false);
+  });
+
+  it("validates measurement bounds and program day limits", () => {
+    assert.equal(
+      validateMeasurementPayload({ week: 1, weightKg: 75.5, waistCm: 80 }).ok,
+      true
+    );
+    assert.equal(
+      validateMeasurementPayload({ week: 1, weightKg: 9999 }).ok,
+      false
+    );
+    assert.equal(validateProgramDays([{ exercises: [] }]).ok, true);
+    assert.equal(
+      validateProgramDays(Array.from({ length: 16 }, () => ({ exercises: [] }))).ok,
+      false
+    );
   });
 });

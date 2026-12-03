@@ -6,6 +6,8 @@ import {
   inferClipType,
   inferProgressionLevel,
 } from "@/lib/asset-taxonomy";
+import { enforceRateLimit } from "@/lib/security";
+import { handleApiError } from "@/lib/api-utils";
 
 function difficultyToBaseLevel(difficulty?: string): number {
   if (difficulty === "beginner") return 2;
@@ -15,6 +17,12 @@ function difficultyToBaseLevel(difficulty?: string): number {
 
 export async function GET(req: NextRequest) {
   try {
+    await enforceRateLimit(req, {
+      scope: "assets:progressions",
+      limit: 120,
+      windowMs: 60_000,
+      l1Only: true,
+    });
     if (!process.env.MONGODB_URI) {
       return NextResponse.json({ easier: [], harder: [], lateral: [] });
     }
@@ -163,17 +171,20 @@ export async function GET(req: NextRequest) {
       .slice(0, 6)
       .map(toDto);
 
-    return NextResponse.json({
-      currentLevel,
-      easier,
-      harder,
-      lateral,
-    });
-  } catch (err) {
-    console.error("GET /api/assets/progressions error:", err);
     return NextResponse.json(
-      { error: "Failed to load progressions" },
-      { status: 500 }
+      {
+        currentLevel,
+        easier,
+        harder,
+        lateral,
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        },
+      }
     );
+  } catch (err) {
+    return handleApiError(err);
   }
 }

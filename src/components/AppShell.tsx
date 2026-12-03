@@ -23,6 +23,7 @@ import {
   ChevronDown,
   Smartphone,
   Wrench,
+  Ban,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -37,6 +38,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     authLoading,
     isFirebaseConfigured,
     profile,
+    banStatus,
     weightUnit,
     setWeightUnit,
     isOnline,
@@ -625,7 +627,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {children}
+        {banStatus?.banned || profile?.isBanned ? (
+          <div className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-8 text-center space-y-3 my-6">
+            <Ban className="w-10 h-10 text-rose-400 mx-auto" />
+            <h2 className="text-xl font-black text-rose-200">Account Suspended</h2>
+            <p className="text-xs text-rose-300/80 max-w-md mx-auto">
+              {banStatus?.reason ||
+                profile?.banReason ||
+                "Your account has been suspended by an administrator."}
+            </p>
+            <button
+              type="button"
+              onClick={logout}
+              className="px-4 py-2 rounded-xl bg-zinc-900 border border-rose-500/40 hover:bg-zinc-800 text-xs font-bold text-rose-200"
+            >
+              Sign Out
+            </button>
+          </div>
+        ) : (
+          children
+        )}
       </main>
 
       {/* Mobile Bottom Navigation */}

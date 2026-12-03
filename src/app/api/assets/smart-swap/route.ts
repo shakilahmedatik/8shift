@@ -3,19 +3,28 @@ import { connectDB } from "@/lib/mongodb";
 import { ExerciseAsset } from "@/models/ExerciseAsset";
 import { rankSmartSwaps, RankedSwapResult, SwapCandidate } from "@/lib/smart-swap";
 import { canonicalizeExerciseSlug, inferClipType } from "@/lib/asset-taxonomy";
+import { enforceRateLimit } from "@/lib/security";
+import { escapeRegex, sanitizeSearchQuery } from "@/lib/validation";
+import { handleApiError } from "@/lib/api-utils";
 
 export async function GET(req: NextRequest) {
   try {
+    await enforceRateLimit(req, {
+      scope: "assets:smart-swap",
+      limit: 120,
+      windowMs: 60_000,
+      l1Only: true,
+    });
     if (!process.env.MONGODB_URI) {
       return NextResponse.json({ swaps: [] });
     }
     await connectDB();
 
     const sp = req.nextUrl.searchParams;
-    const bodyPart = (sp.get("bodyPart") || "").trim();
-    const movementPattern = (sp.get("movementPattern") || "").trim();
-    const primaryMuscle = (sp.get("primaryMuscle") || "").trim();
-    const q = (sp.get("q") || "").trim();
+    const bodyPart = (sp.get("bodyPart") || "").trim().slice(0, 40);
+    const movementPattern = (sp.get("movementPattern") || "").trim().slice(0, 40);
+    const primaryMuscle = (sp.get("primaryMuscle") || "").trim().slice(0, 40);
+    const q = sanitizeSearchQuery(sp.get("q"));
     const stage = (sp.get("stage") || "").trim() as
       | "beginner"
       | "intermediate"
@@ -40,11 +49,12 @@ export async function GET(req: NextRequest) {
     };
 
     if (q) {
+      const safeQ = escapeRegex(q);
       filter.$or = [
-        { name: { $regex: q, $options: "i" } },
-        { aliases: { $regex: q, $options: "i" } },
-        { primaryMuscle: { $regex: q, $options: "i" } },
-        { equipment: { $regex: q, $options: "i" } },
+        { name: { $regex: safeQ, $options: "i" } },
+        { aliases: { $regex: safeQ, $options: "i" } },
+        { primaryMuscle: { $regex: safeQ, $options: "i" } },
+        { equipment: { $regex: safeQ, $options: "i" } },
       ];
     } else if (bodyPart && bodyPart !== "All") {
       const orClauses: Record<string, unknown>[] = [{ bodyPart }];
@@ -98,11 +108,17 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      swaps: Array.from(deduped.values()).slice(0, 24),
-    });
+    return NextResponse.json(
+      {
+        swaps: Array.from(deduped.values()).slice(0, 24),
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        },
+      }
+    );
   } catch (err) {
-    console.error("GET /api/assets/smart-swap error:", err);
-    return NextResponse.json({ error: "Failed to find smart swaps" }, { status: 500 });
+    return handleApiError(err);
   }
 }

@@ -2,10 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/firebase-admin";
 import { handleApiError } from "@/lib/api-utils";
 import { DailyHabitLog } from "@/models/DailyHabitLog";
+import { enforceRateLimit, readJsonWithLimit } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   try {
     const { uid } = await requireAuth(req);
+    await enforceRateLimit(req, {
+      scope: "habits:get",
+      identifier: uid,
+      limit: 90,
+      windowMs: 60_000,
+      l1Only: true,
+      uid,
+    });
+
     const daysParam = Number(req.nextUrl.searchParams.get("days") || "84");
     const limitDays = Math.max(7, Math.min(365, Number.isFinite(daysParam) ? daysParam : 84));
 
@@ -29,7 +39,15 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const { uid } = await requireAuth(req);
-    const body = await req.json();
+    await enforceRateLimit(req, {
+      scope: "habits:post",
+      identifier: uid,
+      limit: 60,
+      windowMs: 60_000,
+      uid,
+    });
+
+    const body = await readJsonWithLimit<Record<string, unknown>>(req);
     const date =
       typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
         ? body.date
